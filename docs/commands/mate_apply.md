@@ -22,10 +22,15 @@ they apply to the whole repository.
 
 Before anything runs, the files about to change are listed (with the markers
 of 'mate status') and the apply asks to proceed: [Y]es (Enter also applies),
-[n]o, or [d]iff, which shows the diff of the listed files through $PAGER (less
-by default, using 'diff_tool' when set) and asks again. --noconfirm skips the
-list and the question; --force and --dry-run do too. Without a terminal to ask on, the
-apply stops: pass --noconfirm for automated runs.
+[n]o, [d]iff, which shows the diff of the listed files through $PAGER (less
+by default, using 'diff_tool' when set) and asks again, or [s]elect. --noconfirm
+skips the list and the question; --force and --dry-run do too. Without a terminal
+to ask on, the apply stops: pass --noconfirm for automated runs.
+
+[s]elect opens a checklist of the listed changes, all checked: space toggles one
+and Enter applies the checked ones. Unchecked changes are skipped for this run
+and offered again on the next apply; #onchange scripts and hooks run as if they
+were not there. Other scripts and packages are not affected.
 
 Scripts due to run are confirmed individually before executing:
 

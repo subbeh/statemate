@@ -819,3 +819,28 @@ func TestScanRejectsUnknownAttribute(t *testing.T) {
 		t.Errorf("Scan error = %v, want the directory and its unknown attribute", err)
 	}
 }
+
+func TestTreeSelect(t *testing.T) {
+	tree := &Tree{Entries: []*Entry{
+		{TargetPath: "/h/a", IsDir: true},        // holds only an unchecked file
+		{TargetPath: "/h/a/f"},                   //
+		{TargetPath: "/h/b", IsDir: true},        // its own mode change is checked
+		{TargetPath: "/h/b/f"},                   //
+		{TargetPath: "/h/c", IsDir: true},        // still holds an unlisted file
+		{TargetPath: "/h/c/f"},                   //
+		{TargetPath: "/h/c/g"},                   //
+		{TargetPath: "/h/empty", IsDir: true},    // checked
+		{TargetPath: "/h/unwanted", IsDir: true}, // unchecked
+	}}
+	selected := tree.Select(map[string]bool{
+		"/h/a/f": false, "/h/b": true, "/h/b/f": false, "/h/c/f": false, "/h/empty": true, "/h/unwanted": false,
+	})
+
+	var got []string
+	for _, e := range selected.Entries {
+		got = append(got, e.TargetPath)
+	}
+	if want := []string{"/h/b", "/h/c", "/h/c/g", "/h/empty"}; !slices.Equal(got, want) {
+		t.Errorf("Select kept %v, want %v", got, want)
+	}
+}

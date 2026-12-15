@@ -4,14 +4,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"charm.land/huh/v2"
 	"filippo.io/age"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
+	"github.com/subbeh/statemate/internal/state"
 )
 
 // hookRepo is a throwaway repository for running mate apply end to end. Every
@@ -297,6 +300,85 @@ func TestApply_DiffAtConfirmPrompt(t *testing.T) {
 				t.Errorf("other.txt written = %v, want %v", applied, tc.applied)
 			}
 		})
+	}
+}
+
+// s at the apply prompt applies only what stays checked: an unchecked file, its
+// directory, state row and orphan stay as they are, and nothing that matches
+// only unchecked files is due.
+func TestApply_SelectAtConfirmPrompt(t *testing.T) {
+	r := newHookRepo(t, "sources: [app, other]\n")
+	orphanSource := filepath.Join(r.dir, "other", ".config", "gone", "old.txt")
+	writeFile(t, orphanSource, "o\n", 0644)
+	if err := r.apply(t, []string{orphanSource}, ""); err != nil {
+		t.Fatalf("first apply failed: %v", err)
+	}
+	if err := os.Remove(orphanSource); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{"app", "other"} {
+		writeFile(t, filepath.Join(r.dir, src, ".matescripts", src+"-changed.sh#onchange#after"), "#!/bin/sh\n", 0755)
+	}
+	target := func(rel string) string { return filepath.Join(r.home, ".config", rel) }
+
+	// Keeps only other.txt checked.
+	origChecklist := runChecklist
+	defer func() { runChecklist = origChecklist }()
+	var labels []string
+	runChecklist = func(options []huh.Option[string]) ([]string, error) {
+		for _, o := range options {
+			labels = append(labels, o.Key)
+		}
+		return []string{target("other/other.txt")}, nil
+	}
+
+	clean = true
+	defer func() { clean = false }()
+	withStdin(t, "s\n")
+	cmd := &cobra.Command{Use: "apply", RunE: runApply}
+	cmd.Flags().String("config", "", "")
+	cmd.Flags().String("profile", "", "")
+	addScopeFlag(cmd)
+
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origErr := os.Stderr
+	os.Stderr = stderrW
+	runErr := runApply(cmd, nil)
+	os.Stderr = origErr
+	_ = stderrW.Close()
+	stderr, _ := io.ReadAll(stderrR)
+	if runErr != nil {
+		t.Fatalf("apply failed: %v", runErr)
+	}
+
+	want := []string{"~/.config/app/app.conf (new)", "~/.config/other/other.txt (new)", "~/.config/gone/old.txt (remove)"}
+	if !slices.Equal(labels, want) {
+		t.Errorf("checklist = %q, want %q", labels, want)
+	}
+	for rel, exists := range map[string]bool{"other/other.txt": true, "gone/old.txt": true, "app": false} {
+		if _, err := os.Stat(target(rel)); (err == nil) != exists {
+			t.Errorf("%s exists = %v, want %v", rel, err == nil, exists)
+		}
+	}
+
+	// Without a terminal a due script is named in a warning instead of run.
+	if got := string(stderr); !strings.Contains(got, "other-changed.sh") || strings.Contains(got, "app-changed.sh") {
+		t.Errorf("want only other-changed.sh due, got:\n%s", got)
+	}
+
+	db, err := state.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if fe, err := db.GetFile(target("app/app.conf")); err != nil || fe != nil {
+		t.Errorf("unchecked app.conf has a state row: %v, %v", fe, err)
+	}
+	if hooks, err := db.PendingHooks(); err != nil || len(hooks) != 0 {
+		t.Errorf("hook matching only unchecked files is pending: %v, %v", hooks, err)
 	}
 }
 

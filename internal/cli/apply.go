@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"charm.land/huh/v2"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
@@ -45,10 +47,15 @@ they apply to the whole repository.
 
 Before anything runs, the files about to change are listed (with the markers
 of 'mate status') and the apply asks to proceed: [Y]es (Enter also applies),
-[n]o, or [d]iff, which shows the diff of the listed files through $PAGER (less
-by default, using 'diff_tool' when set) and asks again. --noconfirm skips the
-list and the question; --force and --dry-run do too. Without a terminal to ask on, the
-apply stops: pass --noconfirm for automated runs.
+[n]o, [d]iff, which shows the diff of the listed files through $PAGER (less
+by default, using 'diff_tool' when set) and asks again, or [s]elect. --noconfirm
+skips the list and the question; --force and --dry-run do too. Without a terminal
+to ask on, the apply stops: pass --noconfirm for automated runs.
+
+[s]elect opens a checklist of the listed changes, all checked: space toggles one
+and Enter applies the checked ones. Unchecked changes are skipped for this run
+and offered again on the next apply; #onchange scripts and hooks run as if they
+were not there. Other scripts and packages are not affected.
 
 Scripts due to run are confirmed individually before executing:
 
@@ -217,7 +224,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 		for _, o := range orphans {
 			fmt.Printf("%s %s\n", color.RedString("-"), util.ShortenPath(o))
 		}
-		ok, err := confirmApply(pending.Changes, tmplCtx, enc, cfg.DiffTool)
+		ok, selection, err := confirmApply(pending.Changes, orphans, tmplCtx, enc, cfg.DiffTool)
 		if errors.Is(err, util.ErrInterrupted) {
 			return nil
 		}
@@ -226,6 +233,11 @@ func runApply(cmd *cobra.Command, args []string) error {
 		}
 		if !ok {
 			return nil
+		}
+		if selection != nil {
+			tree = tree.Select(selection)
+			pending.Changes = slices.DeleteFunc(pending.Changes, func(c *target.Change) bool { return !selection[c.Entry.TargetPath] })
+			orphans = slices.DeleteFunc(orphans, func(o string) bool { return !selection[o] })
 		}
 	}
 
@@ -452,32 +464,102 @@ func fetchMissingSecrets(cfg *config.Config, mgr *secrets.Manager, enc *encrypt.
 }
 
 // confirmApply asks whether to apply the listed changes. [d]iff pages their
-// diff and asks again; Enter applies, any other key cancels.
-func confirmApply(changes []*target.Change, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) (bool, error) {
+// diff and asks again; Enter applies, any other key cancels. [s]elect applies
+// too, and returns whether each listed target was checked.
+func confirmApply(changes []*target.Change, orphans []string, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) (bool, map[string]bool, error) {
 	for {
-		fmt.Print("\nApply these changes? [Y/n/d] ")
+		fmt.Print("\nApply these changes? [Y/n/d/s] ")
 		key, err := util.ReadKey()
 		if err != nil {
 			fmt.Println()
-			return false, err
+			return false, nil, err
 		}
 		switch key {
 		case 'y', 'Y':
 			fmt.Println("y")
-			return true, nil
+			return true, nil, nil
 		case '\n':
 			fmt.Println()
-			return true, nil
+			return true, nil, nil
 		case 'd', 'D':
 			fmt.Println("d")
 			if err := pageDiffs(changes, tmplCtx, enc, diffTool); err != nil {
 				fmt.Fprintf(os.Stderr, "%s %v\n", color.RedString("Error:"), err)
 			}
+		case 's', 'S':
+			fmt.Println("s")
+			selection, err := selectChanges(changes, orphans)
+			if errors.Is(err, util.ErrInterrupted) {
+				return false, nil, err
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s %v\n", color.RedString("Error:"), err)
+				continue
+			}
+			return true, selection, nil
 		default:
 			fmt.Println("n")
-			return false, nil
+			return false, nil, nil
 		}
 	}
+}
+
+// selectChanges asks which changes to apply, and returns whether each listed
+// target was checked.
+func selectChanges(changes []*target.Change, orphans []string) (map[string]bool, error) {
+	var options []huh.Option[string]
+	for _, c := range changes {
+		options = append(options, huh.NewOption(fmt.Sprintf("%s (%s)", util.ShortenPath(c.Entry.TargetPath), c.Status), c.Entry.TargetPath))
+	}
+	for _, o := range orphans {
+		options = append(options, huh.NewOption(util.ShortenPath(o)+" (remove)", o))
+	}
+
+	selection := make(map[string]bool, len(options))
+	for _, o := range options {
+		selection[o.Value] = false
+	}
+	checked, err := runChecklist(options)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range checked {
+		selection[t] = true
+	}
+	return selection, nil
+}
+
+// runChecklist shows the options, all checked, and returns the values left
+// checked. Tests replace it, since it needs a terminal.
+var runChecklist = func(options []huh.Option[string]) ([]string, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return nil, errors.New("[s]elect needs a terminal")
+	}
+
+	checked := make([]string, len(options))
+	for i, o := range options {
+		checked[i] = o.Value
+	}
+
+	keys := huh.NewDefaultKeyMap()
+	keys.MultiSelect.Toggle.SetHelp("space", "toggle")
+	keys.MultiSelect.Submit.SetHelp("enter", "apply")
+	theme := huh.ThemeFunc(func(isDark bool) *huh.Styles {
+		s := huh.ThemeBase(isDark)
+		if color.NoColor {
+			s.Help = huh.Styles{}.Help
+		}
+		return s
+	})
+
+	// huh's own height leaves out the title line, which hides the last option.
+	err := huh.NewForm(huh.NewGroup(
+		huh.NewMultiSelect[string]().Title("Changes to apply").Options(options...).Value(&checked).Height(len(options)+1),
+	)).WithKeyMap(keys).WithTheme(theme).Run()
+	if errors.Is(err, huh.ErrUserAborted) {
+		return nil, util.ErrInterrupted
+	}
+	return checked, err
 }
 
 // pageDiffs shows the diffs through $PAGER (less by default) when stdout is a

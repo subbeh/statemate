@@ -154,6 +154,11 @@ applied 1
 `mate apply --dry-run` walks the whole run, including scripts and packages,
 without writing anything, and `-l` lists every file written.
 
+Before writing, apply lists the changes and asks to proceed. Answer `s` to pick
+from a checklist instead: space toggles a change, Enter applies the checked ones.
+The unchecked ones are skipped this time, along with the `#onchange` scripts and
+hooks that match only them, and are offered again on the next apply.
+
 If a deployed file was changed behind statemate's back, apply stops and asks what
 to do:
 
