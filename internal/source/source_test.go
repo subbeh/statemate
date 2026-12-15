@@ -1,6 +1,7 @@
 package source
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -456,6 +457,70 @@ func TestScannerDirConfigTargetsMultiple(t *testing.T) {
 				t.Errorf("unexpected conflicts: %v", tree.Conflicts)
 			}
 		})
+	}
+}
+
+// Nested keys map a subtree or rename a single file; the key with the most
+// components wins, and the file deploys only to its values.
+func TestScannerDirConfigTargetsNested(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "app")
+	for _, f := range []string{"etc#owner:root/keyd/default.conf", "etc#owner:root/hosts", "skills/foo/SKILL.md", "skills/bar/SKILL.md", "skills/baz/SKILL.md", ".zshrc", "docs/a/a.md"} {
+		path := filepath.Join(src, f)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := `targets:
+  etc: /etc
+  etc/keyd/default.conf: /etc/keyd/main.conf
+  skills: .agents/skills
+  skills/foo: .claude/skills/foo
+  skills/bar: [.claude/bar, /opt/bar]
+  .zshrc: .config/zsh/.zshrc
+  docs/a/a.md: /opt/a.md
+`
+	if err := os.MkdirAll(filepath.Join(src, "docs", "empty"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".mate.yaml"), []byte(cfg), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tree, err := NewScanner("/home/u", "").Scan([]string{src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, f := range tree.Files() {
+		got[f.TargetPath] = f.Pinned
+	}
+	want := map[string]bool{
+		"/etc/keyd/main.conf":                 true,
+		"/etc/hosts":                          false,
+		"/home/u/.claude/skills/foo/SKILL.md": false,
+		"/home/u/.claude/bar/SKILL.md":        false,
+		"/opt/bar/SKILL.md":                   false,
+		"/home/u/.agents/skills/baz/SKILL.md": false,
+		"/home/u/.config/zsh/.zshrc":          true,
+		"/opt/a.md":                           true,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("targets = %v, want %v", got, want)
+	}
+	// docs/a holds only a remapped file, so it is dropped; docs still holds the
+	// empty directory, which deploys.
+	var dirs []string
+	for _, d := range tree.Dirs() {
+		dirs = append(dirs, d.TargetPath)
+	}
+	slices.Sort(dirs)
+	wantDirs := []string{"/etc", "/etc/keyd", "/home/u/.agents/skills", "/home/u/.agents/skills/baz", "/home/u/.claude/bar", "/home/u/.claude/skills/foo", "/home/u/docs", "/home/u/docs/empty", "/opt/bar"}
+	if !slices.Equal(dirs, wantDirs) {
+		t.Errorf("dirs = %v, want %v", dirs, wantDirs)
 	}
 }
 

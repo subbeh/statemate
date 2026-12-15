@@ -108,7 +108,7 @@ func TestAddOutsideTargetBaseRefusesSourceWithHomeFiles(t *testing.T) {
 	// Confirm the .mate.yaml prompt, should it be (wrongly) shown.
 	withStdin(t, "y\n")
 
-	_, err := resolveTargetBaseForAdd(sourceDir, "/etc/hosts", home, tree, nil)
+	_, err := resolveRelPathForAdd(sourceDir, "/etc/hosts", home, tree, nil)
 	if err == nil || !strings.Contains(err.Error(), "existing files") {
 		t.Errorf("expected an error about the source's existing files, got %v", err)
 	}
@@ -508,5 +508,25 @@ func TestAddMissingSourceDeclined(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cfgPath), "newsource")); !os.IsNotExist(err) {
 		t.Errorf("source directory created after declining: %v", err)
+	}
+}
+
+// A target under a nested `targets` key's value goes back under that key, even
+// when the value is under home, where it would otherwise land at its home path.
+func TestAddUnderNestedTargetsKey(t *testing.T) {
+	cfgPath, file := addRepo(t)
+	home := filepath.Dir(file)
+	base := filepath.Join(filepath.Dir(cfgPath), "base")
+	writeAddTestFile(t, filepath.Join(base, ".mate.yaml"), "targets:\n  skills: .agents/skills\n  skills/foo: .claude/foo\n")
+	target := filepath.Join(home, ".claude", "foo", "sub", "x.md")
+	writeAddTestFile(t, target, "x\n")
+
+	if err := executeAdd(t, "-c", cfgPath, "-s", "base", target); err != nil {
+		t.Fatal(err)
+	}
+
+	want := filepath.Join(base, "skills", "foo", "sub", "x.md")
+	if _, err := os.Stat(want); err != nil {
+		t.Errorf("expected %s: %v", want, err)
 	}
 }

@@ -67,6 +67,10 @@ func runRename(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The key would no longer match the renamed file, so it would deploy elsewhere.
+	if entry.Pinned && newTargetName != entry.Name {
+		return fmt.Errorf("%s is named by a targets key in its source's .mate.yaml: rename the key and the file by hand", entry.RelPath)
+	}
 	newSourcePath := filepath.Join(filepath.Dir(entry.SourcePath), newSourceName)
 	newTargetPath := filepath.Join(filepath.Dir(entry.TargetPath), newTargetName)
 	// Changing only the attributes leaves the target where it is.

@@ -414,7 +414,7 @@ generate:
 |-----|-------------|
 | `profile` | Default [`#profile:`](attributes.md#profilename) for every file in the source that has none of its own |
 | `target_base` | Deploy this source relative to a different root. Disables `targets` |
-| `targets` | Map a top-level subdirectory to a path, or a list of paths |
+| `targets` | Map a directory or file inside the source to a path, or a list of paths |
 | `ignore` | Patterns as for [`ignore`](#ignore), matched against the path inside this source |
 | `owner` | Default owner for files and directories in the source |
 | `group` | Default group for files and directories |
@@ -469,10 +469,12 @@ deployed like any other file unless it is listed under `ignore`.
 
 ### `targets`
 
-Maps a subdirectory of the source onto another path, which is how system files
-are managed. Only the first component of a file's path is looked up, so `etc`
-maps the whole `etc/` subtree; a key such as `etc/keyd` never matches. Values may
-start with `~` and may use template variables. A relative value is taken relative
+Maps a directory or file of the source onto another path, which is how system
+files are managed. A key is a path inside the source, written without
+attributes: `etc` maps the whole `etc/` subtree, `etc/keyd` only the `keyd/`
+directory beneath it, and a key naming a file, such as
+`etc/keyd/default.conf`, deploys that one file to the value, so it can rename
+or move it. Values may start with `~` and may use template variables. A relative value is taken relative
 to the global `target_base`, normally your home directory. See
 [Managing System Files](system-files.md).
 
@@ -498,6 +500,24 @@ targets:
     - .claude.personal       # ~/.claude.personal
     - .claude.work           # ~/.claude.work
 ```
+
+When several keys match a file, the one with the most path components wins, and
+the file deploys only to its values: with `etc: /etc` and
+`etc/keyd: /opt/keyd`, `etc/keyd/default.conf` lands in `/opt/keyd` and not
+in `/etc/keyd`. To deploy it to both, list both paths under the longer key.
+
+```yaml
+targets:
+  etc: /etc
+  etc/keyd/default.conf: /etc/keyd/main.conf   # one file, renamed
+  skills/foo:                                  # one subtree, two places
+    - .claude/skills/foo
+    - .agents/skills/foo
+```
+
+`mate add` of a file under a mapped path puts it under the matching key in the
+source. `mate rename` refuses a file that a key names exactly: rename the key and
+the file by hand.
 
 Files outside the mapped directories still deploy to the source's normal target
 base. `targets` is ignored if the same `.mate.yaml` sets `target_base`.

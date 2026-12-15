@@ -15,6 +15,8 @@ type Entry struct {
 	Attrs      Attrs
 	IsDir      bool
 	Mode       os.FileMode
+	// Pinned is set when a `targets` key names this entry's whole path.
+	Pinned bool
 
 	// Generated entries have no source file - content is provided directly
 	Generated        bool
