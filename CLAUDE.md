@@ -71,8 +71,9 @@ The same hook regenerates `docs/commands/` when `internal/cli/` changes, and rej
 the commit if the result is not staged.
 
 `.githooks/post-commit` (linked as `post-merge` and `post-checkout`) runs
-`make build-all` so `dist/`, which the installed `mate` symlinks to, tracks the
-checked-out code. It only warns when the build fails.
+`make build-all` so the cross-compiled builds in `dist/` track the checked-out
+code. It only warns when the build fails. The installed `mate` comes from
+`make install` (into `$XDG_BIN_HOME`, else `~/.local/bin`), which you run by hand.
 
 One-time setup after cloning (`core.hooksPath` is local git config, not version-controlled):
 
