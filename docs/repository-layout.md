@@ -97,7 +97,7 @@ the repository stays put, which makes the root a natural place for:
 | `mate.yaml` | The configuration |
 | `.matescripts/` | Scripts that belong to no single source |
 | `.mate/` (any name) | Files pulled in by [`include`](configuration.md#include), such as a shared colour palette |
-| `README.md`, `install.sh` | Documentation and a [bootstrap script](new-machine.md) |
+| `README.md`, `install.sh` | Documentation, and a script that installs `mate` and runs [`mate init`](new-machine.md) |
 | `.gitattributes` | [Readable diffs for encrypted files](tips.md#readable-diffs-for-encrypted-files) |
 
 Inside sources, some names are never deployed: `.git`, `.mate.yaml` (and `.yml`,

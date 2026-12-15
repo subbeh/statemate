@@ -42,7 +42,9 @@ func initSandbox(t *testing.T) string {
 
 	t.Setenv("HOME", filepath.Join(tmp, "home"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
 	t.Setenv("STATEMATE_DIR", "")
+	t.Setenv("STATEMATE_PROFILE", "")
 
 	origDir, _ := os.Getwd()
 	if err := os.Chdir(repo); err != nil {
@@ -77,7 +79,7 @@ func TestInitRegistersRepoOnFreshMachine(t *testing.T) {
 	t.Cleanup(func() { initFormat = "" })
 	withStdin(t, "\n") // Enter accepts the [Y/n] default
 
-	if err := runInit(nil, nil); err != nil {
+	if err := runInit(initCmd, nil); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
 
@@ -92,7 +94,7 @@ func TestInitPipedAnswers(t *testing.T) {
 	repo := initSandbox(t)
 	withStdin(t, "yaml\ny\n")
 
-	if err := runInit(nil, nil); err != nil {
+	if err := runInit(initCmd, nil); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
 
@@ -111,9 +113,9 @@ func TestInitDetectsExistingMateYml(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "mate.yml"), []byte("sources: []\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	withStdin(t, "")
+	withStdin(t, "\n") // Enter accepts the [Y/n] default
 
-	if err := runInit(nil, nil); err != nil {
+	if err := runInit(initCmd, nil); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
 
@@ -138,7 +140,7 @@ func TestInitKeepsExistingReadme(t *testing.T) {
 	t.Cleanup(func() { initFormat = "" })
 	withStdin(t, "n\n")
 
-	if err := runInit(nil, nil); err != nil {
+	if err := runInit(initCmd, nil); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
 
@@ -154,7 +156,7 @@ func TestInitReadmeInstructions(t *testing.T) {
 	t.Cleanup(func() { initFormat = "" })
 	withStdin(t, "n\n")
 
-	if err := runInit(nil, nil); err != nil {
+	if err := runInit(initCmd, nil); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
 
@@ -189,9 +191,9 @@ func TestInitExistingRepoWithLocalConfigWithoutSourceDir(t *testing.T) {
 	if err := os.WriteFile(config.LocalConfigPath(), []byte("profile: work\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	withStdin(t, "")
+	withStdin(t, "\n") // Enter accepts the [Y/n] default
 
-	if err := runInit(nil, nil); err != nil {
+	if err := runInit(initCmd, nil); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
 

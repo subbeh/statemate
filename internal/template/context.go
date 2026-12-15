@@ -81,7 +81,7 @@ func NewContext(cfg *config.Config, profileName string, opts ...ContextOption) (
 	}
 
 	for _, varFile := range cfg.VarFiles {
-		if err := ctx.loadVarFile(varFile); err != nil {
+		if err := ctx.loadVarFile(varFile); err != nil && !cfg.Skips(varFile, err) {
 			return nil, err
 		}
 	}
@@ -151,7 +151,7 @@ func (c *Context) loadVarFile(path string) error {
 
 	if encrypted {
 		if c.Decrypt == nil {
-			return fmt.Errorf("var_file %s is encrypted but no age identity is configured", path)
+			return fmt.Errorf("var_file %s is %w", path, config.ErrNoIdentity)
 		}
 		data, err = c.Decrypt(data)
 		if err != nil {

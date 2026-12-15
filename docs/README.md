@@ -47,7 +47,7 @@ makes it so.
 | [Different Machines](machines.md) | Profiles, per-machine files, and templates |
 | [Encryption and Secrets](encryption.md) | Creating an age key, encrypting files, Bitwarden secrets |
 | [Managing System Files](system-files.md) | `/etc`, ownership, sudo, and reloading services |
-| [Setting Up a New Machine](new-machine.md) | The first apply, and a bootstrap script |
+| [Setting Up a New Machine](new-machine.md) | One command with `mate init <repo>`, and the first apply |
 | [Tips & Tricks](tips.md) | Neovim, tmux, git, shell, and status bar integration |
 | [Troubleshooting](troubleshooting.md) | `mate doctor`, common errors, and surprises |
 
@@ -68,6 +68,7 @@ makes it so.
 
 ```bash
 mate init                  # create or register a repository
+mate init <repo>           # set up this machine from a repository
 mate add ~/.zshrc          # bring a file under management
 mate edit ~/.zshrc         # edit its source
 mate status                # what would change

@@ -7,9 +7,10 @@ Check if configuration is in sync
 Exit 0 if every managed file is in sync, and 1 if any would change.
 
 Only files count: pending changes and conflicts. Orphans, missing packages,
-pending scripts and secrets do not. Hooks are validated as well, so a broken
-hook fails the check, and so does any other error, such as a config that does
-not load. Use -q to print nothing and rely on the exit code.
+pending scripts and secrets do not. Hooks and init: are validated as well, so a
+broken hook fails the check, and so does any other error, such as a config that
+does not load. An init: outside the root config only gets a warning. Use -q to
+print nothing and rely on the exit code.
 
 ```
 mate check [flags]

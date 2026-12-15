@@ -60,6 +60,9 @@ mate diff                      # how it would change
 mate apply                     # make it so
 ```
 
+On the next machine, `mate init <github-user>` clones the repository, restores your
+keys and applies it: see [Setting Up a New Machine](docs/new-machine.md).
+
 A source directory is deployed relative to your home directory:
 
 ```

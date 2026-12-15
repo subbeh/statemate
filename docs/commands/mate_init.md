@@ -1,32 +1,79 @@
 # mate init
 
-Initialize a new statemate repository
+Set up this machine from a repository, or start a new one
 
 ## Synopsis
 
-Set up the current directory as a statemate repository.
+Clone a statemate repository and set up this machine from it, or start a new
+repository in the current directory.
 
-In a directory without a config, mate init writes a commented mate.yaml (or
-mate.toml), writes a README.md with setup instructions unless one exists, and
-runs git init unless the directory is already inside a git repository. It then
-offers to register the directory.
-
-In a directory that already has a mate.yaml, mate.yml or mate.toml, such as a
-fresh clone on a new machine, it only registers the directory.
-
-Registering writes source_dir to the local config
-(~/.config/statemate/config.yaml), so mate works from any directory. Other
-settings in that file are kept.
+With a repo, mate init clones it first. The repo is one of:
 
 ```
-mate init [flags]
+alice                      https://github.com/alice/dotfiles.git
+alice/cfg                  https://github.com/alice/cfg.git
+git@host:owner/repo.git    any git URL: https, ssh, file, or user@host:path
+/path/to/repo              a local path, starting with /, . or ~
+```
+
+A new machine has no credentials yet, so an SSH repo is cloned over HTTPS
+first, and origin is switched to the SSH URL once the steps below have set up
+a key that can reach it. If it cannot be reached, origin stays on HTTPS with a
+warning. A repo that HTTPS cannot read without credentials is cloned from its
+own URL, where git may ask for them. An existing clone of the same repo is used
+as it is, without a pull.
+
+In a clone, or run without a repo in a directory that has a mate.yaml, mate.yml
+or mate.toml, mate init then:
+
+1. registers the directory as source_dir in the local config
+   (~/.config/statemate/config.yaml), so mate works from any directory
+2. offers to pin a profile there when none is detected
+3. installs the packages under init: in mate.yaml
+4. runs the #init#before scripts
+5. writes the files under init:, such as the age key
+6. switches origin to the SSH URL
+7. runs the #init#after scripts
+8. offers to run mate apply
+
+It can be run again at any time to repair a machine. Templates in init: and in
+#init scripts read secrets straight from the password manager, logging in when
+needed, because the secrets cache needs the age key.
+
+In a directory without a config, it writes a commented mate.yaml (or
+mate.toml), writes a README.md with setup instructions unless one exists, runs
+git init unless the directory is already inside a git repository, and offers to
+register the directory.
+
+Without a terminal, mate init stops at the first question. --yes answers them
+all: the default clone directory, registering, packages and scripts, and then
+an apply that asks about nothing but conflicts. It pins no profile, and keeps
+files under init: that already exist unless --force is given too.
+
+```
+mate init [repo] [flags]
+```
+
+## Examples
+
+```
+  mate init alice
+  mate init --ssh alice
+  mate init git@git.example.com:me/dotfiles.git --dir ~/src/dotfiles
+  cd ~/dotfiles && mate init
 ```
 
 ## Options
 
 ```
-      --format string   config format: yaml or toml
+      --apply           run mate apply at the end without asking
+      --branch string   branch to clone (default: the remote's default branch)
+      --dir string      directory to clone into (default ~/dotfiles)
+  -f, --force           with --yes, also overwrite existing files under init:
+      --format string   config format of a new repository: yaml or toml
   -h, --help            help for init
+      --ssh             use an SSH remote for the user[/repo] shorthand
+  -y, --yes             answer yes to every prompt, but keep existing files and ask about conflicts
 ```
 
 ## Options inherited from parent commands

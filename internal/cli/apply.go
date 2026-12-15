@@ -100,6 +100,9 @@ var (
 	noConfirm bool
 	list      bool
 	clean     bool
+
+	// assumeYes confirms everything but conflicts, for mate init --yes.
+	assumeYes bool
 )
 
 func init() {
@@ -209,7 +212,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if !dryRun && !noConfirm && !force && (len(pending.Changes) > 0 || len(orphans) > 0) {
+	if !dryRun && !noConfirm && !force && !assumeYes && (len(pending.Changes) > 0 || len(orphans) > 0) {
 		printChanges(pending.Changes)
 		for _, o := range orphans {
 			fmt.Printf("%s %s\n", color.RedString("-"), util.ShortenPath(o))
@@ -227,7 +230,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 	}
 
 	executor := scripts.NewExecutor(db, tmplCtx, dryRun).
-		WithConfirmation(force, noScripts).
+		WithConfirmation(force || assumeYes, noScripts).
 		WithChangedSources(changedSources(pending.Changes))
 
 	beforeScripts := allScripts.Automatic().ByProfile(profileChain).ByTiming(scripts.TimingBefore)
@@ -297,14 +300,14 @@ func runApply(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if err := promptMissingPackages(cfg, profileName, sourcePaths, tmplCtx, dryRun, force, scope); err != nil {
+	if err := promptMissingPackages(cfg, profileName, sourcePaths, tmplCtx, dryRun, force || assumeYes, scope); err != nil {
 		return err
 	}
 
 	hookRunner := hooks.NewRunner(executor, tmplCtx, hooks.Options{
 		DryRun:       dryRun,
 		Verbose:      list,
-		Force:        force,
+		Force:        force || assumeYes,
 		NoScripts:    noScripts,
 		ProfileChain: profileChain,
 	})
@@ -532,11 +535,21 @@ func promptMissingPackages(cfg *config.Config, profileName string, sourcePaths [
 }
 
 func installMissingPackages(results []packages.SyncResult, cfg *config.Config, dryRun bool, autoConfirm bool, scope plan.Scope) error {
-	// Installs that could not be confirmed because no answer could be read,
-	// as under cron or CI. Once stdin has failed every later prompt would too,
-	// so the rest are recorded without asking and reported together.
-	var skippedNoTTY []string
+	skippedNoTTY, err := installMissing(results, cfg, dryRun, autoConfirm, scope)
+	if errors.Is(err, util.ErrInterrupted) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	warnSkippedPackages(skippedNoTTY)
+	return nil
+}
 
+// installMissing returns the installs that could not be confirmed because no
+// answer could be read, as under cron or CI. Once stdin has failed every later
+// prompt would too, so the rest are recorded without asking.
+func installMissing(results []packages.SyncResult, cfg *config.Config, dryRun bool, autoConfirm bool, scope plan.Scope) (skippedNoTTY []string, err error) {
 	for _, result := range results {
 		// Under --source, install only what that source declares. Filter the
 		// statuses (which carry the contributing source) rather than the names.
@@ -564,7 +577,7 @@ func installMissingPackages(results []packages.SyncResult, cfg *config.Config, d
 		if !autoConfirm {
 			ok, err := util.Confirm("Install? [y/N] ", false)
 			if errors.Is(err, util.ErrInterrupted) {
-				return nil
+				return nil, err
 			}
 			if err != nil {
 				skippedNoTTY = append(skippedNoTTY, result.Manager+": "+strings.Join(missing, ", "))
@@ -576,13 +589,12 @@ func installMissingPackages(results []packages.SyncResult, cfg *config.Config, d
 		}
 
 		if err := manager.Install(missing); err != nil {
-			return fmt.Errorf("installing packages: %w", err)
+			return nil, fmt.Errorf("installing packages: %w", err)
 		}
 		slog.Info("installed", "manager", manager.Name(), "packages", missing)
 	}
 
-	warnSkippedPackages(skippedNoTTY)
-	return nil
+	return skippedNoTTY, nil
 }
 
 // warnSkippedPackages reports package installs that could not be confirmed

@@ -23,6 +23,7 @@ const (
 	FreqWeekly                    // run at most once per week
 	FreqMonthly                   // run at most once per month
 	FreqManual                    // manual only
+	FreqInit                      // run by mate init, never by apply
 )
 
 func (f Frequency) String() string {
@@ -41,6 +42,8 @@ func (f Frequency) String() string {
 		return "monthly"
 	case FreqManual:
 		return "manual"
+	case FreqInit:
+		return "init"
 	default:
 		return "unknown"
 	}
@@ -104,7 +107,7 @@ func (s *Script) IsExecutable() bool {
 var orderPattern = regexp.MustCompile(`^(\d+)-(.+)$`)
 
 // scriptAttrs are the attributes a script name may carry; profile: takes a value.
-var scriptAttrs = []string{"once", "onchange", "always", "daily", "weekly", "monthly", "before", "after", "tmpl", "noconfirm"}
+var scriptAttrs = []string{"once", "onchange", "always", "daily", "weekly", "monthly", "init", "before", "after", "tmpl", "noconfirm"}
 
 // CheckScriptName reports the first attribute in a script name that is not
 // recognised. Like a file's, an unknown attribute was dropped silently, so a typo
@@ -166,6 +169,8 @@ func ParseScriptName(filename string) (name string, freq Frequency, timing Timin
 			freq = FreqWeekly
 		case lower == "monthly":
 			freq = FreqMonthly
+		case lower == "init":
+			freq = FreqInit
 		case lower == "before":
 			timing = TimingBefore
 		case lower == "after":
@@ -282,10 +287,11 @@ func (s Scripts) ByFrequency(f Frequency) Scripts {
 	return result
 }
 
+// Automatic keeps the scripts mate apply runs.
 func (s Scripts) Automatic() Scripts {
 	var result Scripts
 	for _, script := range s {
-		if script.Frequency != FreqManual {
+		if script.Frequency != FreqManual && script.Frequency != FreqInit {
 			result = append(result, script)
 		}
 	}

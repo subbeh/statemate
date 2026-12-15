@@ -48,6 +48,7 @@ migrate.sh#once#before#profile:arch
 | `daily` | At most once in 24 hours |
 | `weekly` | At most once in 7 days |
 | `monthly` | At most once in 30 days |
+| `init` | On every [`mate init`](new-machine.md), never during an apply |
 | *(omitted)* | Never automatically — manual only |
 
 Run history is kept in the state database, per machine, keyed by the script's
@@ -105,6 +106,24 @@ rendered copy.
 
 For a follow-up that depends on *which* files changed, or that is a single
 command, use a [hook](hooks.md).
+
+### `init`
+
+An `init` script prepares a new machine before the first apply. `mate init` runs
+the `before` ones first, which is the place for whatever provides credentials: an
+SSH key, `gh auth login`, a vault login. It then writes the
+[`init:` files](configuration.md#init), switches the repository to its SSH remote,
+and runs the `after` ones:
+
+```
+01-paru.sh#init#before#profile:arch
+10-gh-auth.sh#init#after#profile:work
+```
+
+They run on every `mate init` and the runs are not recorded, so make them safe to
+repeat. The prompt is the one below without `[s]kip`. A script that fails stops
+`mate init`. In a `#tmpl` one, `bitwarden` reads the vault directly rather than
+the secrets cache.
 
 ## Timing
 
@@ -210,7 +229,7 @@ A failing script aborts the apply.
 |----------|-------|
 | `STATEMATE_SCRIPT` | Absolute path of the script |
 | `STATEMATE_SCRIPT_NAME` | Script name, without order prefix or attributes, such as `keyd-restart.sh` |
-| `STATEMATE_SCRIPT_FREQUENCY` | `once`, `onchange`, `always`, `daily`, … |
+| `STATEMATE_SCRIPT_FREQUENCY` | `once`, `onchange`, `always`, `daily`, `init`, … |
 | `STATEMATE_SCRIPT_TIMING` | `before` or `after` |
 | `STATEMATE_SOURCE_DIR` | The owning source directory, if the script has one |
 
@@ -278,7 +297,7 @@ A profile-scoped script's name is followed by its profile, such as
 | `once` | `pending`, or `done (<timestamp>)` |
 | `onchange` | `pending`, or `unchanged`, with a timestamp once it has run |
 | `daily`, `weekly`, `monthly` | blank, or `ran <timestamp>` |
-| `always`, manual | always blank, since their runs are not recorded |
+| `always`, `init`, manual | always blank, since their runs are not recorded |
 | any, profile not active | `n/a` |
 
 Long descriptions are truncated with `…` to fit the terminal; when the output is

@@ -174,12 +174,11 @@ cd ~/dotfiles && git add -A && git commit -m "Add zsh" && git push
 
 ## Set up a second machine
 
-Install `mate`, then clone and register the repository:
+Install `mate`, then have it clone and register the repository and offer to apply
+it:
 
 ```bash
-git clone git@github.com:you/dotfiles.git ~/dotfiles
-cd ~/dotfiles && mate init      # finds mate.yaml, registers it
-mate apply
+mate init you                   # github.com/you/dotfiles; any git URL works too
 ```
 
 On a machine that already has its own `~/.zshrc`, the first apply reports a
@@ -188,7 +187,7 @@ conflict for it, since statemate has no record of which version is newer. Answer
 the machine's.
 
 [Setting Up a New Machine](new-machine.md) covers the rest: encryption keys,
-secrets, packages, and a bootstrap script.
+secrets, packages, and scripts to run before the first apply.
 
 ## Next steps
 

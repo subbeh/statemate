@@ -32,6 +32,7 @@ func TestParseScriptName(t *testing.T) {
 		// Profile attribute
 		{"00-init.sh#once#before#profile:arch", "init.sh", FreqOnce, TimingBefore, false, "arch", 0},
 		{"01-setup.sh#always#after#profile:work", "setup.sh", FreqAlways, TimingAfter, false, "work", 1},
+		{"10-gh-auth.sh#init#after#profile:work", "gh-auth.sh", FreqInit, TimingAfter, false, "work", 10},
 	}
 
 	for _, tc := range tests {
@@ -157,6 +158,7 @@ func TestScriptsAutomatic(t *testing.T) {
 		{Name: "b", Frequency: FreqAlways},
 		{Name: "c", Frequency: FreqManual},
 		{Name: "d", Frequency: FreqOnchange},
+		{Name: "e", Frequency: FreqInit},
 	}
 
 	auto := scripts.Automatic()
@@ -165,8 +167,8 @@ func TestScriptsAutomatic(t *testing.T) {
 	}
 
 	for _, s := range auto {
-		if s.Frequency == FreqManual {
-			t.Errorf("automatic scripts should not include manual: %s", s.Name)
+		if s.Frequency == FreqManual || s.Frequency == FreqInit {
+			t.Errorf("automatic scripts should not include %s: %s", s.Frequency, s.Name)
 		}
 	}
 }

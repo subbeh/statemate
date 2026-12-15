@@ -22,8 +22,11 @@ type Config struct {
 	Hooks        map[string]*Hook `yaml:"hooks" toml:"hooks"`
 	LogFile      string       `yaml:"log_file" toml:"log_file"`
 	LogLevel     string       `yaml:"log_level" toml:"log_level"`
+	Init         *InitConfig  `yaml:"init" toml:"init"`
 
 	sourceDir string
+	// skipEncrypted is told of each file left out for want of an age identity.
+	skipEncrypted func(path string)
 }
 
 func (c *Config) ApplyOverrides(override *Config) {
@@ -99,6 +102,9 @@ type Profile struct {
 	Packages  PackageList    `yaml:"packages" toml:"packages"`
 	Include   []string       `yaml:"include" toml:"include"`
 	Variables map[string]any `yaml:"variables" toml:"variables"`
+
+	// Init is only valid at the root; it is read so 'mate check' can warn.
+	Init any `yaml:"init" toml:"init"`
 }
 
 type Detection struct {
@@ -128,6 +134,9 @@ type DirConfig struct {
 	Generate   []GenerateConfig      `yaml:"generate" toml:"generate"`
 	Hooks      map[string]*Hook      `yaml:"hooks" toml:"hooks"`
 	Include    []string              `yaml:"include" toml:"include"`
+
+	// Init is only valid in mate.yaml; it is read so 'mate check' can warn.
+	Init any `yaml:"init" toml:"init"`
 
 	// Variables holds what Include loaded; .mate.yaml cannot set them itself.
 	Variables map[string]any `yaml:"-" toml:"-"`

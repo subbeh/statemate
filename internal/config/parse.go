@@ -58,10 +58,13 @@ func parseFile(path string) (*Config, error) {
 	return cfg, nil
 }
 
-func Load(path string) (*Config, error) {
+func Load(path string, opts ...LoadOption) (*Config, error) {
 	cfg, err := parseFile(path)
 	if err != nil {
 		return nil, err
+	}
+	for _, opt := range opts {
+		opt(cfg)
 	}
 	setHookOrigin(cfg.Hooks, cfg.sourceDir, false)
 
@@ -157,12 +160,22 @@ func loadLocalConfig() *Config {
 	return &cfg
 }
 
-// SaveLocalSourceDir sets source_dir in the local config and leaves every other
-// key alone: the local config is also where a machine keeps its profile, editor
+// SaveLocalSourceDir registers dir as source_dir in the local config.
+func SaveLocalSourceDir(dir string) error {
+	return saveLocalKey("source_dir", util.ShortenPath(dir))
+}
+
+// SaveLocalProfile pins this machine's profile in the local config.
+func SaveLocalProfile(name string) error {
+	return saveLocalKey("profile", name)
+}
+
+// saveLocalKey sets one key in the local config and leaves every other key
+// alone: the local config is also where a machine keeps its profile, editor
 // and hook overrides, which registering a repository must not wipe. The file is
 // edited as a YAML node tree rather than re-marshalled from a Config so that
 // comments and key order survive too.
-func SaveLocalSourceDir(dir string) error {
+func saveLocalKey(name, val string) error {
 	path := LocalConfigPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
@@ -190,10 +203,10 @@ func SaveLocalSourceDir(dir string) error {
 		return fmt.Errorf("parsing %s: expected key/value pairs at the top level", path)
 	}
 
-	value := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: util.ShortenPath(dir)}
+	value := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: val}
 	replaced := false
 	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value == "source_dir" {
+		if root.Content[i].Value == name {
 			value.LineComment = root.Content[i+1].LineComment
 			root.Content[i+1] = value
 			replaced = true
@@ -201,7 +214,7 @@ func SaveLocalSourceDir(dir string) error {
 		}
 	}
 	if !replaced {
-		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "source_dir"}
+		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}
 		root.Content = append([]*yaml.Node{key, value}, root.Content...)
 	}
 
@@ -347,6 +360,9 @@ func (c *Config) loadIncludes() error {
 	// Load top-level includes
 	for _, f := range c.Include {
 		partial, err := c.loadInclude(f, dec)
+		if c.Skips(f, err) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("loading include %s: %w", f, err)
 		}
@@ -362,6 +378,9 @@ func (c *Config) loadIncludes() error {
 		}
 		for _, f := range profile.Include {
 			partial, err := c.loadInclude(f, dec)
+			if c.Skips(f, err) {
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("loading include %s: %w", f, err)
 			}
@@ -396,7 +415,7 @@ func (c *Config) loadInclude(f string, dec *encrypt.AgeEncryptor) (*includeFile,
 
 	if isEncrypted {
 		if dec == nil || !dec.CanDecrypt() {
-			return nil, fmt.Errorf("file is encrypted but no age identity is configured")
+			return nil, fmt.Errorf("file is %w", ErrNoIdentity)
 		}
 		data, err = dec.Decrypt(data)
 		if err != nil {
@@ -425,12 +444,14 @@ func (c *Config) loadInclude(f string, dec *encrypt.AgeEncryptor) (*includeFile,
 type includeFile struct {
 	Packages  PackageList    `yaml:"packages" toml:"packages"`
 	Variables map[string]any `yaml:"variables" toml:"variables"`
+	Init      *InitConfig    `yaml:"init" toml:"init"`
 }
 
 
 func (c *Config) mergePartial(inc *includeFile) {
 	c.Packages = slices.Concat(c.Packages, inc.Packages)
 	c.Variables = mergeVariables(c.Variables, inc.Variables)
+	c.Init = c.Init.merge(inc.Init)
 }
 
 func (p *Profile) mergePartial(inc *includeFile) {

@@ -47,7 +47,7 @@ Use "mate [command] --help" for more information about a command.
 * [mate eval](mate_eval.md)	 - Render a template file
 * [mate forget](mate_forget.md)	 - Remove files from tracking
 * [mate hooks](mate_hooks.md)	 - Manage hooks
-* [mate init](mate_init.md)	 - Initialize a new statemate repository
+* [mate init](mate_init.md)	 - Set up this machine from a repository, or start a new one
 * [mate managed](mate_managed.md)	 - List all managed files
 * [mate packages](mate_packages.md)	 - Manage packages
 * [mate profile](mate_profile.md)	 - Show active profile

@@ -89,7 +89,8 @@ secrets_cache: "~/.local/state/statemate/secrets.age"
 | `var_files` | list | YAML/TOML files to load variables from |
 | `packages` | map | Packages to install — see [Packages](packages.md) |
 | `hooks` | map | Commands to run when matching files change — see [Hooks](hooks.md) |
-| `include` | list | Files to merge `packages` and `variables` from. Also valid inside a profile |
+| `init` | map | Packages and credential files `mate init` sets up on a new machine — see [init](#init) |
+| `include` | list | Files to merge `packages`, `variables` and `init` from. Also valid inside a profile |
 | `ignore` | list | gitignore-style patterns excluded from scanning |
 | `aur_helper` | string | AUR helper binary, `yay` or `paru`. If unset, `yay` is used if installed, else `paru` |
 | `secrets_cache` | string | Path to the encrypted secrets cache |
@@ -156,9 +157,52 @@ missing file is skipped without error, and so is a file that is not `.yaml`,
 path with an `#enc` suffix and decrypts it, so the config need not change
 when you encrypt a var file.
 
+### `init`
+
+What [`mate init`](new-machine.md) sets up on a new machine, before the first
+apply. Nothing else reads it:
+
+```yaml
+init:
+  packages:
+    - bitwarden-cli
+  files:
+    - target: ~/.config/statemate/key.txt
+      content: '{{ bitwarden "statemate" "field" "age-key" }}'
+    - target: ~/.ssh/id_github
+      content: '{{ bitwarden "github-ssh-key" "ssh" "private" }}'
+      profile: personal
+```
+
+`packages` takes the same list as the top-level [`packages`](packages.md), for
+what the files and the [`#init` scripts](scripts.md#init) need. Managers this
+machine does not have are skipped with a note.
+
+`files` lists credentials to write:
+
+| Key | Description |
+|-----|-------------|
+| `target` | Where to write it. Starts with `~/`, is absolute, or is relative to `$HOME`. May be a template |
+| `content` | Template for the content. Text gets a final newline if it has none |
+| `perm` | Octal mode, `600` by default |
+| `profile` | Only write it under this profile, or one that extends it |
+
+The templates see what [every template](templates.md) does, but `bitwarden`
+reads the vault directly instead of the secrets cache, which is encrypted with
+the age key that may be the very file being written. If nobody is logged in to
+Bitwarden, `mate init` runs `bw login` first. `#enc` var_files and includes are
+skipped with a note while there is no age key to decrypt them.
+
+Missing parent directories are created with mode `700`. A file that already
+exists is only overwritten when you say so. These files are not managed: no other
+command lists, changes or removes them.
+
+`init` is only valid at the root of `mate.yaml`, or in a file its `include` names.
+In a profile or a source's `.mate.yaml` it is ignored, and `mate check` warns.
+
 ### `include`
 
-Splits **packages and variables** across files:
+Splits **packages, variables and `init`** across files:
 
 ```yaml
 include:
@@ -175,16 +219,17 @@ variables:
   email: "me@example.com"
 ```
 
-Only `packages` and `variables` are read from an included file; other keys are
-ignored. Package lists are appended (duplicates dropped) and variables merged, so
-an include adds to what `mate.yaml` already declares. Where both define the same
+Only `packages`, `variables` and `init` are read from an included file; other keys
+are ignored. Package lists and `init` files are appended (duplicate packages
+dropped) and variables merged, so an include adds to what `mate.yaml` already
+declares. Where both define the same
 variable, the include wins. A missing include file is skipped.
 
 An included file may be `#enc`, and as with `var_files` the suffix is found
 automatically if the plain path does not exist. This is the usual way to keep a
 list of secret-bearing variables in the repository.
 
-Profiles accept their own `include`, merged into that profile only:
+Profiles accept their own `include`, merged into that profile only, without `init`:
 
 ```yaml
 profiles:

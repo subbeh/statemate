@@ -46,7 +46,15 @@ age:
 **Without the private key, every `#enc` file is unrecoverable.** Store a copy
 somewhere that does not depend on this repository. A password manager works well:
 statemate's author keeps it as a custom field of a Bitwarden item, which is also
-what makes [bootstrapping a new machine](new-machine.md) a single step.
+what makes [setting up a new machine](new-machine.md) a single step: `mate init`
+writes the key back from there, when `mate.yaml` says where it is kept:
+
+```yaml
+init:
+  files:
+    - target: ~/.config/statemate/key.txt
+      content: '{{ bitwarden "statemate" "field" "age-key" }}'
+```
 
 Instead of a file, you can have statemate read the key from the password manager
 on demand with `identity_command`:

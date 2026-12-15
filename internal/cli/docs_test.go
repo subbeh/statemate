@@ -99,7 +99,7 @@ func TestScriptFrequenciesAreDocumented(t *testing.T) {
 	freqs := []scripts.Frequency{
 		scripts.FreqOnce, scripts.FreqOnchange, scripts.FreqAlways,
 		scripts.FreqDaily, scripts.FreqWeekly, scripts.FreqMonthly,
-		scripts.FreqManual,
+		scripts.FreqManual, scripts.FreqInit,
 	}
 
 	for _, f := range freqs {
@@ -190,6 +190,8 @@ func TestConfigKeysAreDocumented(t *testing.T) {
 		{"age", config.AgeConfig{}, "docs/configuration.md"},
 		{".mate.yaml", config.DirConfig{}, "docs/configuration.md"},
 		{"generate", config.GenerateConfig{}, "docs/configuration.md"},
+		{"init", config.InitConfig{}, "docs/configuration.md"},
+		{"init file", config.InitFile{}, "docs/configuration.md"},
 		{"hook", config.Hook{}, "docs/hooks.md"},
 		{"hook step", config.HookStep{}, "docs/hooks.md"},
 	}
