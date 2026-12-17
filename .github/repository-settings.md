@@ -11,7 +11,7 @@ Settings > Rules > Rulesets.
 
 - [ ] Require a pull request before merging
 - [ ] Require status checks to pass: `test (ubuntu-latest)`, `test (macos-latest)`,
-      `lint`, `docs`
+      `lint`, `docs`, `changelog`
 - [ ] Block force pushes
 - [ ] Restrict deletions
 - [ ] No bypass list: nobody pushes directly to `main`
@@ -20,7 +20,7 @@ Settings > Rules > Rulesets.
 
 - [ ] Require a pull request before merging
 - [ ] Require status checks to pass: `test (ubuntu-latest)`, `test (macos-latest)`,
-      `lint`, `docs`
+      `lint`, `docs`, `changelog`
 - [ ] Block force pushes
 - [ ] Restrict deletions
 - [ ] Bypass list: the Repository admin role, so the maintainer keeps committing
@@ -51,9 +51,3 @@ Settings > Actions > General.
 
 Together these keep code from a fork pull request away from the release secrets
 (`AUR_SSH_KEY`, `HOMEBREW_TAP_TOKEN`).
-
-## Not yet in place
-
-A CI job that enforces the CHANGELOG rule on pull requests (the pre-commit hook's
-check) does not exist yet. Once it is added to `.github/workflows/ci.yaml`, add
-its check name to the required status checks on both `main` and `develop`.

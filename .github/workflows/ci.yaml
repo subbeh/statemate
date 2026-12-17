@@ -44,6 +44,32 @@ jobs:
           # Must be built with at least go.mod's Go version, or it refuses to load.
           version: v2.15
 
+  # The pre-commit hook's CHANGELOG rule, for contributors who never set
+  # core.hooksPath. Only base/head SHAs reach the shell, never PR text.
+  changelog:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Require a CHANGELOG entry for code changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA...$HEAD_SHA")
+          code=$(printf '%s\n' "$changed" | grep -E '^(internal|cmd)/' | grep -v '_test\.go$' || true)
+          if [ -n "$code" ] && ! printf '%s\n' "$changed" | grep -qx 'CHANGELOG.md'; then
+            echo "✗ This PR changes internal/ or cmd/ but not CHANGELOG.md."
+            echo "  Add an entry under [Unreleased], written from the user's perspective."
+            printf '%s\n' "$code" | sed 's/^/  /'
+            exit 1
+          fi
+
   # docs/commands/ is generated from the cobra command tree and committed, so a
   # help-text change must be regenerated in the same commit. Without this, the
   # reference drifts silently -- it once documented commands that no longer
