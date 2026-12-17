@@ -1,16 +1,39 @@
 # Contributing to Statemate
 
-This document describes the development workflow for statemate. It's designed for solo development with structure, using PRs and branches to maintain code quality and provide review checkpoints.
+Thanks for helping improve statemate. This document describes how to report
+issues, propose changes and get a pull request merged.
 
-## Branch Strategy
+## Where to Start
 
-### Main Branch
-- `main` is the stable, releasable branch
-- **Protected**: no direct pushes allowed, all changes go through PRs
-- Releases are created by tagging commits on main
+- **Bugs**: open a [bug report](.github/ISSUE_TEMPLATE/bug_report.yml) through
+  the [issue chooser](https://github.com/subbeh/statemate/issues/new/choose).
+- **Ideas**: open a [feature request](.github/ISSUE_TEMPLATE/feature_request.yml)
+  the same way. For larger changes, open the issue before writing code.
+- **Security vulnerabilities**: report them privately as described in
+  [SECURITY.md](SECURITY.md), never in public issues, pull requests or
+  discussions.
+- Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-### Feature Branches
-Use type-prefixed branch names matching the conventional commits format:
+## Setup
+
+Fork the repository on GitHub, clone your fork, and enable the project's git
+hooks once after cloning:
+
+```bash
+git clone https://github.com/<you>/statemate.git
+cd statemate
+git config core.hooksPath .githooks
+```
+
+The pre-commit hook rejects commits that change `internal/` or `cmd/` without a
+CHANGELOG entry and regenerates `docs/commands/` when help text changes; the
+post-commit, post-merge and post-checkout hooks run `make build-all` into `dist/`.
+
+## Making a Change
+
+Active development happens on the `develop` branch; `main` only receives
+releases. Create a branch from `develop` in your fork, using a type-prefixed name
+matching the conventional commits format:
 
 ```
 feat/eval-command       # New features
@@ -21,69 +44,73 @@ refactor/cli-structure  # Code refactoring
 test/add-config-tests   # Test additions
 ```
 
-## Development Workflow
+```bash
+git remote add upstream https://github.com/subbeh/statemate.git
+git fetch upstream
+git checkout -b feat/your-feature-name upstream/develop
+```
 
-### 1. Create a Feature Branch
+Push the branch to your fork and open the pull request against `develop`, never
+`main`. The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) holds the
+checklist reviewers look for.
+
+## CHANGELOG
+
+**Every commit that changes user-visible behavior adds a CHANGELOG.md entry in
+the same commit**, under `[Unreleased]`, in one of these categories:
+
+- **Added** - New features
+- **Changed** - Changes to existing functionality
+- **Deprecated** - Features that will be removed
+- **Removed** - Removed features
+- **Fixed** - Bug fixes
+- **Security** - Security fixes
+
+Write entries from the user's perspective (what they observe), not the
+implementation's:
+
+- Good: `` `mate clean` now uses sudo to remove files requiring elevated access ``
+- Bad: `Added SudoRemove helper to target package`
+
+**What requires an entry:** bug fixes, new features, changed behavior, new or
+changed flags, removed functionality — anything a user would notice.
+
+**What does not:** internal refactors with no behavior change, test-only
+changes, doc-only changes, CI config.
+
+If a change genuinely isn't user-facing but touches `internal/` or `cmd/`, bypass
+the hook with `git commit --no-verify`. Don't use it to skip an entry a user
+would need.
+
+## Before Opening the PR
 
 ```bash
-git checkout main
-git pull
-git checkout -b feat/your-feature-name
+make test   # tests with race detection
+make lint   # golangci-lint
+make docs   # only if command help text changed; commit docs/commands/
 ```
 
-### 2. Implement Changes
+CI runs the `test`, `lint` and `docs` jobs on every pull request.
 
-- Make your changes in small, logical commits
-- Follow the existing code style
-- Update CHANGELOG.md under `[Unreleased]` with user-facing changes
-- Update documentation — see [Documentation](#documentation) below
-- Run tests locally: `make test`
-- Run linter locally: `make lint`
+## Commit Messages
 
-### 3. Code Review (AI-Assisted)
+Follow [Conventional Commits](https://www.conventionalcommits.org/):
 
-Before creating the PR, run an AI-assisted code review:
+```
+<type>(<scope>): <description>
 
-```bash
-# In Claude Code
-/code-review
+[optional body]
 ```
 
-Fix any issues identified by the review before proceeding.
+**Types**: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`, `ci`
 
-### 4. Create Pull Request
+**Examples**:
+- `feat(cli): add eval command for template debugging`
+- `fix(apply): resolve symlink detection for sudo targets`
+- `chore(deps): update cobra to v1.8.0`
 
-```bash
-git push -u origin feat/your-feature-name
-```
-
-Then create a PR on GitHub with:
-
-**Title**: Follow conventional commits format
-- `feat(scope): add new feature`
-- `fix(scope): resolve issue with X`
-- `chore(scope): update dependencies`
-
-**Body**: Use the Summary + Test Plan format:
-
-```markdown
-## Summary
-- Brief description of what changed
-- Why this change was needed
-- Any notable implementation details
-
-## Test plan
-- [ ] How to verify this works
-- [ ] Edge cases to check
-- [ ] Commands to run
-```
-
-### 5. CI Checks
-
-PRs require passing checks before merge:
-- `make test` - all tests must pass
-- `make lint` - no linting errors
-- `make docs` - the generated command reference must be up to date
+Pull request titles use the same format, since the title becomes the squash
+commit subject.
 
 ## Documentation
 
@@ -131,75 +158,48 @@ The same files are published as the docs site on every push to `main`. Preview i
 locally with `make docs-serve`; `make docs-site` runs the strict build CI uses,
 which fails on broken links. Both need [uv](https://docs.astral.sh/uv/).
 
-### 6. Merge
+## Review and Merge
 
-- Use **squash merge** to combine all commits into one clean commit
-- The squash commit message uses the PR title as subject and PR body as body
-- Branch is automatically deleted after merge
+- The maintainer reviews the pull request and **squash-merges** it into
+  `develop`; the PR title becomes the commit subject.
+- For incomplete work, open a **Draft PR** and mark it "Ready for review" when
+  done.
 
-## Work in Progress
+Dependency updates arrive as Dependabot pull requests into `develop`, configured
+in [dependabot.yml](.github/dependabot.yml).
 
-For incomplete work that needs to be pushed (backup, switching machines):
+## Releases (maintainers)
 
-1. Open as a **Draft PR** on GitHub
-2. Convert to "Ready for review" when complete
-3. Draft PRs don't need to pass CI checks
+1. Merge `develop` into `main` (via PR or direct merge).
+2. Tag the merge commit on main and push the tag, which runs the release
+   workflow:
 
-## Release Process
+   ```bash
+   git tag -a vX.Y.Z -m vX.Y.Z
+   git push origin vX.Y.Z
+   ```
 
-1. Ensure all desired changes are merged to main
-2. Update CHANGELOG.md: move items from `[Unreleased]` to a versioned section
-3. Create and push a version tag:
+3. Merge `main` back into `develop` and push it, so `git describe` on develop
+   sees the new tag:
 
-```bash
-git checkout main
-git pull
-git tag v1.2.3
-git push origin v1.2.3
-```
+   ```bash
+   git checkout develop && git merge --no-ff origin/main && git push
+   ```
 
-The GitHub Actions release workflow handles the rest.
-
-## Working with Claude Code
-
-When using Claude Code for development:
-
-1. **Claude creates the branch**: Ask Claude to create a feature branch and implement the changes
-2. **Claude runs review**: Claude runs `/code-review` before creating the PR
-3. **Claude opens PR**: Claude creates the PR with proper title and description
-4. **You approve merge**: Review the PR yourself and merge when satisfied
-
-Example prompt:
-> "Create a feature branch and implement X. Run code review, then open a PR."
-
-## Commit Messages
-
-Follow [Conventional Commits](https://www.conventionalcommits.org/):
-
-```
-<type>(<scope>): <description>
-
-[optional body]
-```
-
-**Types**: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`, `ci`
-
-**Examples**:
-- `feat(cli): add eval command for template debugging`
-- `fix(apply): resolve symlink detection for sudo targets`
-- `chore(deps): update cobra to v1.8.0`
+The GitHub settings the maintainer applies by hand (rulesets, required checks,
+vulnerability reporting) are listed in
+[repository-settings.md](.github/repository-settings.md).
 
 ## Quick Reference
 
 | Step | Command/Action |
 |------|----------------|
-| Create branch | `git checkout -b feat/name` |
+| Enable hooks | `git config core.hooksPath .githooks` |
+| Create branch | `git checkout -b feat/name upstream/develop` |
 | Run tests | `make test` |
 | Run linter | `make lint` |
 | Regenerate docs | `make docs` |
 | Preview docs site | `make docs-serve` |
-| Code review | `/code-review` in Claude Code |
 | Push branch | `git push -u origin feat/name` |
-| Create PR | GitHub UI or `gh pr create` |
-| Merge | Squash merge via GitHub UI |
-| Release | Tag on main: `git tag v1.x.x && git push origin v1.x.x` |
+| Create PR | Against `develop`, via GitHub UI or `gh pr create --base develop` |
+| Merge | Squash merge into `develop` by the maintainer |
