@@ -8,5 +8,5 @@ discussions and any other project space.
 ## Reporting
 
 Report unacceptable behavior to the maintainer at
-[git@sbbh.cloud](mailto:git@sbbh.cloud). Reports are handled privately, and the
+git@sbbh.cloud. Reports are handled privately, and the
 reporter's identity is not shared without their consent.
