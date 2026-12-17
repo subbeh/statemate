@@ -1,11 +1,12 @@
 name: Docs
 
-# Publishes docs/ to GitHub Pages. Only main is deployed: develop runs ahead of
-# the released binary, and the site should describe what users can install.
-# One-time setup: Settings -> Pages -> Source: GitHub Actions.
+# Publishes docs/ to GitHub Pages on release tags: main runs ahead of the
+# released binary, and the site should describe what users can install.
+# One-time setup: Settings -> Pages -> Source: GitHub Actions, and allow v* tags
+# in the github-pages environment's deployment rules.
 on:
   push:
-    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

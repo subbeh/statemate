@@ -8,7 +8,6 @@
 
 ## Checklist
 
-- [ ] This PR targets `develop`, not `main`
 - [ ] `CHANGELOG.md` has an entry under `[Unreleased]`, or the change is not user-facing
 - [ ] The relevant `docs/*.md` guide is updated
 - [ ] If help text changed, `make docs` was re-run and `docs/commands/` is committed

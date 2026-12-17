@@ -6,7 +6,7 @@ site_description: Declarative dotfiles, system configuration, and packages
 site_url: https://subbeh.github.io/statemate/
 repo_url: https://github.com/subbeh/statemate
 repo_name: subbeh/statemate
-edit_uri: edit/develop/docs/
+edit_uri: edit/main/docs/
 docs_dir: docs
 
 theme:

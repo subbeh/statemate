@@ -3,35 +3,33 @@
 Settings the maintainer applies by hand in the GitHub UI. Nothing in this file is
 applied automatically; it is a checklist.
 
-## Rulesets
+## Branch protection
 
-Settings > Rules > Rulesets.
-
-**`main`**
+Settings > Branches, rule for `main`.
 
 - [ ] Require a pull request before merging
 - [ ] Require status checks to pass: `test (ubuntu-latest)`, `test (macos-latest)`,
-      `lint`, `docs`, `changelog`
-- [ ] Block force pushes
-- [ ] Restrict deletions
-- [ ] No bypass list: nobody pushes directly to `main`
+      `lint`, `docs`, `changelog`, each with GitHub Actions as the source
+- [ ] Require branches to be up to date before merging
+- [ ] Do not allow bypassing the above settings, so the maintainer's changes go
+      through pull requests too
+- [ ] Block force pushes and deletions
 
-**`develop`**
-
-- [ ] Require a pull request before merging
-- [ ] Require status checks to pass: `test (ubuntu-latest)`, `test (macos-latest)`,
-      `lint`, `docs`, `changelog`
-- [ ] Block force pushes
-- [ ] Restrict deletions
-- [ ] Bypass list: the Repository admin role, so the maintainer keeps committing
-      and pushing directly to `develop`, including the merge back from `main`
-      after a release
-
-Restricting deletion of `develop` also stops "Automatically delete head
-branches" from deleting `develop` after a `develop` to `main` pull request merges.
-
-These branch rulesets do not apply to release tags (`v*`); pushing a tag still
+Branch protection does not apply to release tags (`v*`); pushing a tag still
 runs the release workflow.
+
+## Pull requests
+
+Settings > General > Pull Requests.
+
+- [ ] Allow squash merging only, with the pull request title as the commit title
+- [ ] Automatically delete head branches
+
+## Pages
+
+Settings > Environments > `github-pages` > Deployment branches and tags.
+
+- [ ] Allow tags matching `v*`, since the docs site publishes on release tags
 
 ## Security
 

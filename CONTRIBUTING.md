@@ -31,8 +31,8 @@ post-commit, post-merge and post-checkout hooks run `make build-all` into `dist/
 
 ## Making a Change
 
-Active development happens on the `develop` branch; `main` only receives
-releases. Create a branch from `develop` in your fork, using a type-prefixed name
+Every change reaches `main` through a pull request; there are no other long-lived
+branches. Create a branch from `main` in your fork, using a type-prefixed name
 matching the conventional commits format:
 
 ```
@@ -47,11 +47,10 @@ test/add-config-tests   # Test additions
 ```bash
 git remote add upstream https://github.com/subbeh/statemate.git
 git fetch upstream
-git checkout -b feat/your-feature-name upstream/develop
+git checkout -b feat/your-feature-name upstream/main
 ```
 
-Push the branch to your fork and open the pull request against `develop`, never
-`main`. The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) holds the
+Push the branch to your fork and open the pull request against `main`. The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) holds the
 checklist reviewers look for.
 
 ## CHANGELOG
@@ -90,7 +89,7 @@ make lint   # golangci-lint
 make docs   # only if command help text changed; commit docs/commands/
 ```
 
-CI runs the `test`, `lint` and `docs` jobs on every pull request.
+CI runs the `test`, `lint`, `docs` and `changelog` jobs on every pull request.
 
 ## Commit Messages
 
@@ -154,36 +153,33 @@ When adding a feature, the checklist is:
 4. Link any new guide from `docs/README.md` (also enforced by a test) and add it
    to the `nav` in `mkdocs.yml`
 
-The same files are published as the docs site on every push to `main`. Preview it
+The same files are published as the docs site on every release tag, so the site
+describes the released binary rather than unreleased work on `main`. Preview it
 locally with `make docs-serve`; `make docs-site` runs the strict build CI uses,
 which fails on broken links. Both need [uv](https://docs.astral.sh/uv/).
 
 ## Review and Merge
 
 - The maintainer reviews the pull request and **squash-merges** it into
-  `develop`; the PR title becomes the commit subject.
+  `main`; the PR title becomes the commit subject. The maintainer's own changes
+  go through pull requests too.
 - For incomplete work, open a **Draft PR** and mark it "Ready for review" when
   done.
 
-Dependency updates arrive as Dependabot pull requests into `develop`, configured
+Dependency updates arrive as Dependabot pull requests into `main`, configured
 in [dependabot.yml](.github/dependabot.yml).
 
 ## Releases (maintainers)
 
-1. Merge `develop` into `main` (via PR or direct merge).
-2. Tag the merge commit on main and push the tag, which runs the release
-   workflow:
+1. Move the `[Unreleased]` CHANGELOG entries under the new version, in a pull
+   request like any other change.
+2. Once it is merged, tag that commit on `main` and push the tag, which runs the
+   release workflow and publishes the docs site:
 
    ```bash
+   git checkout main && git pull
    git tag -a vX.Y.Z -m vX.Y.Z
    git push origin vX.Y.Z
-   ```
-
-3. Merge `main` back into `develop` and push it, so `git describe` on develop
-   sees the new tag:
-
-   ```bash
-   git checkout develop && git merge --no-ff origin/main && git push
    ```
 
 The GitHub settings the maintainer applies by hand (rulesets, required checks,
@@ -195,11 +191,11 @@ vulnerability reporting) are listed in
 | Step | Command/Action |
 |------|----------------|
 | Enable hooks | `git config core.hooksPath .githooks` |
-| Create branch | `git checkout -b feat/name upstream/develop` |
+| Create branch | `git checkout -b feat/name upstream/main` |
 | Run tests | `make test` |
 | Run linter | `make lint` |
 | Regenerate docs | `make docs` |
 | Preview docs site | `make docs-serve` |
 | Push branch | `git push -u origin feat/name` |
-| Create PR | Against `develop`, via GitHub UI or `gh pr create --base develop` |
-| Merge | Squash merge into `develop` by the maintainer |
+| Create PR | Against `main`, via GitHub UI or `gh pr create` |
+| Merge | Squash merge into `main` by the maintainer |
