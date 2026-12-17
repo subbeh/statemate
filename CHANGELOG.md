@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
 ### Added
 - `targets` keys in a source's `.mate.yaml` can name a nested directory or a single file: `skills/foo: .claude/skills/foo` maps one subtree, and `etc/keyd/default.conf: /etc/keyd/main.conf` deploys one file under another name. When several keys match, the longest wins and the file deploys only to its values. `mate add` of a file under a mapped path now puts it under its key, also for a key whose value is in your home directory, such as `.claude.shared: .claude.personal`, which used to land at `.claude.personal` in the source. `mate rename` refuses a file a key names exactly
 - `mate init <repo>` sets up a new machine in one command: it clones the repository (`alice` is `github.com/alice/dotfiles`; any git URL or path works), registers it, offers to pin a profile when none is detected, and offers to run `mate apply`. `--ssh`, or an SSH URL, clones over HTTPS while there is no key yet and switches `origin` to SSH once it can be reached. `--dir`, `--branch` and `--apply` adjust it. `--yes` answers every prompt, including those of the apply, except for conflicts, and keeps existing credential files unless `--force` is given too
