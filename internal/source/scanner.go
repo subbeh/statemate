@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -84,7 +85,8 @@ func (s *Scanner) scanSource(sourceDir string, tree *Tree) error {
 		return fmt.Errorf("%s: %w", sourceDir, err)
 	}
 
-	return filepath.WalkDir(sourceDir, func(path string, d fs.DirEntry, err error) error {
+	start := len(tree.Entries)
+	err = filepath.WalkDir(sourceDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -134,6 +136,42 @@ func (s *Scanner) scanSource(sourceDir string, tree *Tree) error {
 
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	tree.Entries = append(tree.Entries[:start], dropRemappedDirs(tree.Entries[start:], sourceDir)...)
+	return nil
+}
+
+// dropRemappedDirs drops the directories whose contents a deeper `targets` key
+// deploys elsewhere, so that apply does not create them empty. A directory with
+// nothing beneath it in the source still deploys.
+func dropRemappedDirs(entries []*Entry, sourceDir string) []*Entry {
+	dirs := make(map[string][]*Entry)
+	for _, e := range entries {
+		if e.IsDir {
+			dirs[e.SourcePath] = append(dirs[e.SourcePath], e)
+		}
+	}
+	filled := make(map[string]bool) // source directories with entries beneath them
+	used := make(map[*Entry]bool)   // directories with an entry beneath their target
+	for _, e := range entries {
+		for p := filepath.Dir(e.SourcePath); len(p) > len(sourceDir); p = filepath.Dir(p) {
+			filled[p] = true
+			for _, d := range dirs[p] {
+				if strings.HasPrefix(e.TargetPath, d.TargetPath+string(filepath.Separator)) {
+					used[d] = true
+				}
+			}
+		}
+	}
+	kept := entries[:0]
+	for _, e := range entries {
+		if !e.IsDir || !filled[e.SourcePath] || used[e] {
+			kept = append(kept, e)
+		}
+	}
+	return kept
 }
 
 // buildEntries returns one entry per target path: a file under a `targets`
@@ -167,7 +205,8 @@ func (s *Scanner) buildEntries(sourceDir, fullPath, relPath string, info os.File
 	}
 
 	var entries []*Entry
-	for _, targetPath := range s.resolveTargets(relPath, name, dirCfg) {
+	targetPaths, pinned := s.resolveTargets(relPath, name, dirCfg)
+	for _, targetPath := range targetPaths {
 		entries = append(entries, &Entry{
 			SourcePath: fullPath,
 			SourceDir:  sourceDir,
@@ -177,12 +216,15 @@ func (s *Scanner) buildEntries(sourceDir, fullPath, relPath string, info os.File
 			Attrs:      attrs,
 			IsDir:      info.IsDir(),
 			Mode:       info.Mode(),
+			Pinned:     pinned,
 		})
 	}
 	return entries
 }
 
-func (s *Scanner) resolveTargets(relPath, name string, dirCfg *config.DirConfig) []string {
+// resolveTargets returns the entry's target paths, and whether a `targets` key
+// names the entry's whole path.
+func (s *Scanner) resolveTargets(relPath, name string, dirCfg *config.DirConfig) ([]string, bool) {
 	parts := strings.Split(relPath, string(filepath.Separator))
 	cleanParts := make([]string, 0, len(parts))
 
@@ -199,19 +241,32 @@ func (s *Scanner) resolveTargets(relPath, name string, dirCfg *config.DirConfig)
 	if dirCfg != nil {
 		if dirCfg.TargetBase != "" {
 			targetBase = expandHome(dirCfg.TargetBase)
-		} else if len(cleanParts) > 0 {
-			if overrides, ok := dirCfg.Targets[cleanParts[0]]; ok && len(overrides) > 0 {
-				rest := filepath.Join(cleanParts[1:]...)
-				targets := make([]string, 0, len(overrides))
-				for _, override := range overrides {
-					targets = append(targets, filepath.Join(s.mappedBase(override), rest))
-				}
-				return targets
+		} else if overrides, n := longestTargetKey(dirCfg.Targets, cleanParts); n > 0 {
+			rest := filepath.Join(cleanParts[n:]...)
+			targets := make([]string, 0, len(overrides))
+			for _, override := range overrides {
+				targets = append(targets, filepath.Join(s.mappedBase(override), rest))
 			}
+			return targets, n == len(cleanParts)
 		}
 	}
 
-	return []string{filepath.Join(targetBase, filepath.Join(cleanParts...))}
+	return []string{filepath.Join(targetBase, filepath.Join(cleanParts...))}, false
+}
+
+// longestTargetKey returns the values of the `targets` key with the most path
+// components that prefixes parts, and that count; 0 when no key matches.
+func longestTargetKey(targets map[string]config.StringList, parts []string) (config.StringList, int) {
+	var best config.StringList
+	bestLen := 0
+	for key, values := range targets {
+		keyParts := strings.Split(filepath.Clean(key), string(filepath.Separator))
+		if len(values) == 0 || len(keyParts) <= bestLen || len(keyParts) > len(parts) || !slices.Equal(keyParts, parts[:len(keyParts)]) {
+			continue
+		}
+		best, bestLen = values, len(keyParts)
+	}
+	return best, bestLen
 }
 
 // mappedBase resolves a `targets` path. A relative path is taken relative to the
@@ -322,14 +377,14 @@ func (s *Scanner) processGenerateDirectives(sourceDir string, dirCfg *config.Dir
 		}
 
 		entry := &Entry{
-			SourcePath:      sourceDir,
-			SourceDir:       sourceDir,
-			TargetPath:      targetPath,
-			RelPath:         strings.TrimPrefix(targetPath, s.targetBase+"/"),
-			Name:            filepath.Base(targetPath),
-			IsDir:           false,
-			Mode:            os.FileMode(0644),
-			Generated:       true,
+			SourcePath:       sourceDir,
+			SourceDir:        sourceDir,
+			TargetPath:       targetPath,
+			RelPath:          strings.TrimPrefix(targetPath, s.targetBase+"/"),
+			Name:             filepath.Base(targetPath),
+			IsDir:            false,
+			Mode:             os.FileMode(0644),
+			Generated:        true,
 			GeneratedContent: gen.Content,
 			Attrs: Attrs{
 				Perm:    perm,

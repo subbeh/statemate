@@ -154,6 +154,11 @@ applied 1
 `mate apply --dry-run` walks the whole run, including scripts and packages,
 without writing anything, and `-l` lists every file written.
 
+Before writing, apply lists the changes and asks to proceed. Answer `s` to pick
+from a checklist instead: space toggles a change, Enter applies the checked ones.
+The unchecked ones are skipped this time, along with the `#onchange` scripts and
+hooks that match only them, and are offered again on the next apply.
+
 If a deployed file was changed behind statemate's back, apply stops and asks what
 to do:
 
@@ -174,12 +179,11 @@ cd ~/dotfiles && git add -A && git commit -m "Add zsh" && git push
 
 ## Set up a second machine
 
-Install `mate`, then clone and register the repository:
+Install `mate`, then have it clone and register the repository and offer to apply
+it:
 
 ```bash
-git clone git@github.com:you/dotfiles.git ~/dotfiles
-cd ~/dotfiles && mate init      # finds mate.yaml, registers it
-mate apply
+mate init you                   # github.com/you/dotfiles; any git URL works too
 ```
 
 On a machine that already has its own `~/.zshrc`, the first apply reports a
@@ -188,7 +192,7 @@ conflict for it, since statemate has no record of which version is newer. Answer
 the machine's.
 
 [Setting Up a New Machine](new-machine.md) covers the rest: encryption keys,
-secrets, packages, and a bootstrap script.
+secrets, packages, and scripts to run before the first apply.
 
 ## Next steps
 

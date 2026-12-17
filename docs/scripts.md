@@ -48,6 +48,7 @@ migrate.sh#once#before#profile:arch
 | `daily` | At most once in 24 hours |
 | `weekly` | At most once in 7 days |
 | `monthly` | At most once in 30 days |
+| `init` | On every [`mate init`](new-machine.md), never during an apply |
 | *(omitted)* | Never automatically — manual only |
 
 Run history is kept in the state database, per machine, keyed by the script's
@@ -106,6 +107,24 @@ rendered copy.
 For a follow-up that depends on *which* files changed, or that is a single
 command, use a [hook](hooks.md).
 
+### `init`
+
+An `init` script prepares a new machine before the first apply. `mate init` runs
+the `before` ones first, which is the place for whatever provides credentials: an
+SSH key, `gh auth login`, a vault login. It then writes the
+[`init:` files](configuration.md#init), switches the repository to its SSH remote,
+and runs the `after` ones:
+
+```
+01-paru.sh#init#before#profile:arch
+10-gh-auth.sh#init#after#profile:work
+```
+
+They run on every `mate init` and the runs are not recorded, so make them safe to
+repeat. The prompt is the one below without `[s]kip`. A script that fails stops
+`mate init`. In a `#tmpl` one, `bitwarden` reads the vault directly rather than
+the secrets cache.
+
 ## Timing
 
 | Timing | When |
@@ -130,6 +149,23 @@ A script can describe itself with a comment in its first 10 lines:
 
 Matching is case-insensitive and tolerant of whitespace. The description appears in
 `mate scripts list`, `mate status`, and the confirmation prompt.
+
+## Tags
+
+A `# Tags:` comment, read the same way, gives a script one or more tags,
+separated by whitespace:
+
+```bash
+#!/usr/bin/env bash
+# Description: Upgrade Homebrew packages
+# Tags: update brew
+```
+
+`mate scripts run --tags update` then runs every script tagged `update` in one
+go, and `mate scripts list --tags update` lists them. Both take several tags,
+comma-separated or with the flag repeated, and match scripts with any of them:
+`--tags update,brew`. `mate scripts list` shows the tags in a `TAGS` column once
+any script has them.
 
 ## Confirmation
 
@@ -193,7 +229,7 @@ A failing script aborts the apply.
 |----------|-------|
 | `STATEMATE_SCRIPT` | Absolute path of the script |
 | `STATEMATE_SCRIPT_NAME` | Script name, without order prefix or attributes, such as `keyd-restart.sh` |
-| `STATEMATE_SCRIPT_FREQUENCY` | `once`, `onchange`, `always`, `daily`, … |
+| `STATEMATE_SCRIPT_FREQUENCY` | `once`, `onchange`, `always`, `daily`, `init`, … |
 | `STATEMATE_SCRIPT_TIMING` | `before` or `after` |
 | `STATEMATE_SOURCE_DIR` | The owning source directory, if the script has one |
 
@@ -220,12 +256,21 @@ script **must** start with a shebang.
 mate scripts list              # every script, its status, and description
 mate scripts run <name>        # run one manually, ignoring frequency
 mate scripts run <name> --dry-run
+mate scripts list --tags <tag> # only the scripts with the tag
+mate scripts run --tags <tag>  # run every script with the tag
 mate apply --no-scripts        # apply files without any scripts
 ```
 
 `mate scripts run` takes the name shown in `mate scripts list` or a path. It does
 not prompt, ignores the script's `#profile:`, and records the run, so running a
 `#once` script by hand marks it done.
+
+`mate scripts run --tags <tag>` runs every script with that [tag](#tags), or
+with any of several:
+`before` scripts, then `after` scripts, each in order, whatever their
+frequency. Unlike a run by name, it skips scripts whose `#profile:` does not
+match the active profile. It does not prompt, records each run, and stops at the
+first script that fails.
 
 Scoped applies run fewer scripts: `mate apply <path>` runs none, and
 `mate apply --source <name>` runs only that source's scripts, not those in the
@@ -252,7 +297,7 @@ A profile-scoped script's name is followed by its profile, such as
 | `once` | `pending`, or `done (<timestamp>)` |
 | `onchange` | `pending`, or `unchanged`, with a timestamp once it has run |
 | `daily`, `weekly`, `monthly` | blank, or `ran <timestamp>` |
-| `always`, manual | always blank, since their runs are not recorded |
+| `always`, `init`, manual | always blank, since their runs are not recorded |
 | any, profile not active | `n/a` |
 
 Long descriptions are truncated with `…` to fit the terminal; when the output is

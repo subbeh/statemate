@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,7 +12,10 @@ import (
 	"golang.org/x/term"
 )
 
-type BitwardenProvider struct{}
+type BitwardenProvider struct {
+	// items is the vault as first listed: mate init looks up one secret at a time.
+	items []bwItem
+}
 
 func NewBitwardenProvider() *BitwardenProvider {
 	return &BitwardenProvider{}
@@ -30,22 +34,15 @@ func (b *BitwardenProvider) Available() error {
 }
 
 func (b *BitwardenProvider) Fetch(items []FetchItem) (map[string]string, error) {
-	if err := b.ensureUnlocked(); err != nil {
-		return nil, err
-	}
-
-	if err := b.sync(); err != nil {
-		return nil, fmt.Errorf("syncing vault: %w", err)
-	}
-
-	bwItems, err := b.listItems()
-	if err != nil {
-		return nil, fmt.Errorf("listing items: %w", err)
+	if b.items == nil {
+		if err := b.loadItems(); err != nil {
+			return nil, err
+		}
 	}
 
 	results := make(map[string]string)
 	for _, item := range items {
-		value, err := b.extractValue(item, bwItems)
+		value, err := b.extractValue(item, b.items)
 		if err != nil {
 			return nil, fmt.Errorf("extracting %s: %w", item.Key.String(), err)
 		}
@@ -53,6 +50,54 @@ func (b *BitwardenProvider) Fetch(items []FetchItem) (map[string]string, error) 
 	}
 
 	return results, nil
+}
+
+func (b *BitwardenProvider) loadItems() error {
+	if err := b.ensureUnlocked(); err != nil {
+		return err
+	}
+
+	if err := b.sync(); err != nil {
+		return fmt.Errorf("syncing vault: %w", err)
+	}
+
+	items, err := b.listItems()
+	if err != nil {
+		return fmt.Errorf("listing items: %w", err)
+	}
+	b.items = items
+	return nil
+}
+
+var errNotLoggedIn = errors.New("not logged in to Bitwarden. Run: bw login")
+
+// Login runs bw login on the terminal when nobody is logged in.
+func (b *BitwardenProvider) Login() error {
+	if b.items != nil {
+		return nil
+	}
+	status, err := b.getStatus()
+	if err != nil {
+		return fmt.Errorf("checking vault status: %w", err)
+	}
+	if status != "unauthenticated" {
+		return nil
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return errNotLoggedIn
+	}
+
+	// With --raw, stdout holds only the session key; the prompts are on stderr.
+	cmd := util.Command("bw", "login", "--raw")
+	cmd.Stdin, cmd.Stderr = os.Stdin, os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("logging in to Bitwarden: %w", err)
+	}
+	if session := strings.TrimSpace(string(out)); session != "" {
+		_ = os.Setenv("BW_SESSION", session)
+	}
+	return nil
 }
 
 func (b *BitwardenProvider) ensureUnlocked() error {
@@ -67,7 +112,7 @@ func (b *BitwardenProvider) ensureUnlocked() error {
 	case "locked":
 		return b.unlock()
 	case "unauthenticated":
-		return fmt.Errorf("not logged in to Bitwarden. Run: bw login")
+		return errNotLoggedIn
 	default:
 		return fmt.Errorf("unexpected vault status: %s", status)
 	}

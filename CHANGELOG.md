@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `targets` keys in a source's `.mate.yaml` can name a nested directory or a single file: `skills/foo: .claude/skills/foo` maps one subtree, and `etc/keyd/default.conf: /etc/keyd/main.conf` deploys one file under another name. When several keys match, the longest wins and the file deploys only to its values. `mate add` of a file under a mapped path now puts it under its key, also for a key whose value is in your home directory, such as `.claude.shared: .claude.personal`, which used to land at `.claude.personal` in the source. `mate rename` refuses a file a key names exactly
+- `mate init <repo>` sets up a new machine in one command: it clones the repository (`alice` is `github.com/alice/dotfiles`; any git URL or path works), registers it, offers to pin a profile when none is detected, and offers to run `mate apply`. `--ssh`, or an SSH URL, clones over HTTPS while there is no key yet and switches `origin` to SSH once it can be reached. `--dir`, `--branch` and `--apply` adjust it. `--yes` answers every prompt, including those of the apply, except for conflicts, and keeps existing credential files unless `--force` is given too
+- `init:` in `mate.yaml` lists the packages `mate init` installs and the credential files it writes, such as the age key, before the first apply. Their templates read Bitwarden directly, logging in when needed, since the secrets cache needs the age key. `mate check` validates the section, and warns about one in a profile or a `.mate.yaml`, where it is ignored
+- `#init` script frequency: the script runs on every `mate init`, `#before` the credential files are written or `#after` the remote is switched, and never during `mate apply`
+- `mate apply` confirmation offers `[s]elect`: a checklist of the listed changes, all checked, where space toggles one and Enter applies the checked ones. Unchecked changes are skipped for this run, as are the `#onchange` scripts and hooks that match only them, and are offered again on the next apply
+- `npm` package manager for Node CLI tools: `- claude-code: [npm: "@anthropic-ai/claude-code"]` in `packages:` installs it with `npm install -g`, and `mate packages list` shows its version and, with `-v`, its description. `--prune` lists undeclared global npm packages but never npm or corepack. A bare name never goes to npm
+- `mate audit` lists what recent runs changed, newest first: files written, moved or removed, source edits, forgets, scripts, hooks, packages and the error a run ended with. Every run that changes something is recorded in the state database, with no log file needed; the newest 100 runs are kept. `-n` sets how many runs to list (default 10)
+- `uv` package manager for Python CLI tools: `- ruff: uv` in `packages:` installs ruff with `uv tool install`, and `mate packages list` and `--prune` see what `uv tool list` reports. A bare name never goes to uv
+- `mate apply` confirmation offers `[d]iff`: it shows the diff of the listed files through `$PAGER` (`less` by default), using `diff_tool` when set, then asks again. Enter still applies
+- `mate apply --clean` also removes orphaned files: they are listed with a `-` marker under the apply's confirmation and removed after the files are written, running the hooks that match them. With a path or `--source`, only orphans inside that scope are removed
+- Script tags: a `# Tags: update brew` comment near the top of a script tags it, and `mate scripts run --tags update` runs every script with that tag for the active profile, `before` scripts first, in order. `mate scripts list --tags update` lists only those scripts, and shows a `TAGS` column once a script has tags. Both take several tags (`--tags update,brew`) and match any of them
+
+- A leading `_` is stripped from a source's name, so a source can hide from tools that load files from whichever directory holds them: `_mise.toml` deploys as `mise.toml`, so mise no longer loads it inside the repository. Directories work too. `mate add` writes a target that starts with `_` as `__name`
+
+### Changed
+- `mate init` in a directory that already has a config goes on to the `init:` steps and offers to apply, instead of only registering it. It now asks before registering, so without a terminal it needs `--yes` unless the directory is already registered
+- **Breaking:** `mate secrets fetch` is now `mate secrets update`, with no `fetch` alias: it still re-reads every reference and rewrites the cache. Update scripts that call it; errors and `mate status` now say `mate secrets update`
+- The log file records a secrets fetch that changed no secret at `debug`, not `info`, so an `info` log and `mate audit` list only fetches that changed something
+- **Breaking:** a source whose name starts with `_` now deploys without it, so `_mate` deploys as `mate` and `__script` as `_script`. To keep a target's name, add one `_` to its source: rename `_mate` to `__mate` and `__script` to `___script`. Find them with `find <source_dir> -name '_*'`
+- `mate apply`'s conflict prompt says why `[i]mport` is missing for a `#tmpl` or `#link` source, and where to make the change instead: `mate edit <target>` for a template, the source link for a `#link`
+
+### Fixed
+- `mate init` in an existing repository no longer replaces a different registered directory without asking
+- The Homebrew cask no longer triggers Homebrew's `postflight` deprecation warning on every `brew` command: it clears the macOS quarantine flag with `postflight_steps`, applied from the next release
+- `mate managed .` and `mate managed <directory>` list the managed files under that directory (target or source) instead of an empty table, and a name like `mate managed profile.d` matches any directory of that name in the target or source path
+- `mate packages list --descriptions` shows descriptions for installed `uv` tools, read from each tool's package metadata
+- `mate clean`, `mate apply` and other commands wait for the state database when another `mate` holds it, instead of failing with `database is locked (SQLITE_BUSY)`
+- `mate scripts list` shows when a script last ran in local time; it showed UTC
+- `mate apply` no longer reports a conflict, and `mate status` no longer lists one, for a file whose target already holds what the source would deploy (for `#tmpl` and `#enc`, the rendered content): it records the file as applied instead
+
 ## [0.7.0] - 2026-10-25
 
 ### Added

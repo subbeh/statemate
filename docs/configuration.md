@@ -83,13 +83,14 @@ secrets_cache: "~/.local/state/statemate/secrets.age"
 | `profile` | string | Force a profile, skipping detection |
 | `source_dir` | string | Where to find `mate.yaml`. Only meaningful in the local config |
 | `editor` | string | Editor for `mate edit`, with any arguments (`code --wait`). Overrides `$VISUAL` and `$EDITOR`; falls back to `vi` |
-| `diff_tool` | string | External diff tool for `mate diff` and the `[d]iff` answer to a conflict during `mate apply`, with any arguments. Run as `<tool> <old> <new>` |
+| `diff_tool` | string | External diff tool for `mate diff`, and for the `[d]iff` answers to `mate apply`'s confirmation and to a conflict, with any arguments. Run as `<tool> <old> <new>` |
 | `age` | map | Encryption settings — see [age](#age) |
 | `variables` | map | Values available to templates as `.Vars`. Values may be templates — see [variables](#variables) |
 | `var_files` | list | YAML/TOML files to load variables from |
 | `packages` | map | Packages to install — see [Packages](packages.md) |
 | `hooks` | map | Commands to run when matching files change — see [Hooks](hooks.md) |
-| `include` | list | Files to merge `packages` and `variables` from. Also valid inside a profile |
+| `init` | map | Packages and credential files `mate init` sets up on a new machine — see [init](#init) |
+| `include` | list | Files to merge `packages`, `variables` and `init` from. Also valid inside a profile |
 | `ignore` | list | gitignore-style patterns excluded from scanning |
 | `aur_helper` | string | AUR helper binary, `yay` or `paru`. If unset, `yay` is used if installed, else `paru` |
 | `secrets_cache` | string | Path to the encrypted secrets cache |
@@ -156,9 +157,52 @@ missing file is skipped without error, and so is a file that is not `.yaml`,
 path with an `#enc` suffix and decrypts it, so the config need not change
 when you encrypt a var file.
 
+### `init`
+
+What [`mate init`](new-machine.md) sets up on a new machine, before the first
+apply. Nothing else reads it:
+
+```yaml
+init:
+  packages:
+    - bitwarden-cli
+  files:
+    - target: ~/.config/statemate/key.txt
+      content: '{{ bitwarden "statemate" "field" "age-key" }}'
+    - target: ~/.ssh/id_github
+      content: '{{ bitwarden "github-ssh-key" "ssh" "private" }}'
+      profile: personal
+```
+
+`packages` takes the same list as the top-level [`packages`](packages.md), for
+what the files and the [`#init` scripts](scripts.md#init) need. Managers this
+machine does not have are skipped with a note.
+
+`files` lists credentials to write:
+
+| Key | Description |
+|-----|-------------|
+| `target` | Where to write it. Starts with `~/`, is absolute, or is relative to `$HOME`. May be a template |
+| `content` | Template for the content. Text gets a final newline if it has none |
+| `perm` | Octal mode, `600` by default |
+| `profile` | Only write it under this profile, or one that extends it |
+
+The templates see what [every template](templates.md) does, but `bitwarden`
+reads the vault directly instead of the secrets cache, which is encrypted with
+the age key that may be the very file being written. If nobody is logged in to
+Bitwarden, `mate init` runs `bw login` first. `#enc` var_files and includes are
+skipped with a note while there is no age key to decrypt them.
+
+Missing parent directories are created with mode `700`. A file that already
+exists is only overwritten when you say so. These files are not managed: no other
+command lists, changes or removes them.
+
+`init` is only valid at the root of `mate.yaml`, or in a file its `include` names.
+In a profile or a source's `.mate.yaml` it is ignored, and `mate check` warns.
+
 ### `include`
 
-Splits **packages and variables** across files:
+Splits **packages, variables and `init`** across files:
 
 ```yaml
 include:
@@ -175,16 +219,17 @@ variables:
   email: "me@example.com"
 ```
 
-Only `packages` and `variables` are read from an included file; other keys are
-ignored. Package lists are appended (duplicates dropped) and variables merged, so
-an include adds to what `mate.yaml` already declares. Where both define the same
+Only `packages`, `variables` and `init` are read from an included file; other keys
+are ignored. Package lists and `init` files are appended (duplicate packages
+dropped) and variables merged, so an include adds to what `mate.yaml` already
+declares. Where both define the same
 variable, the include wins. A missing include file is skipped.
 
 An included file may be `#enc`, and as with `var_files` the suffix is found
 automatically if the plain path does not exist. This is the usual way to keep a
 list of secret-bearing variables in the repository.
 
-Profiles accept their own `include`, merged into that profile only:
+Profiles accept their own `include`, merged into that profile only, without `init`:
 
 ```yaml
 profiles:
@@ -369,7 +414,7 @@ generate:
 |-----|-------------|
 | `profile` | Default [`#profile:`](attributes.md#profilename) for every file in the source that has none of its own |
 | `target_base` | Deploy this source relative to a different root. Disables `targets` |
-| `targets` | Map a top-level subdirectory to a path, or a list of paths |
+| `targets` | Map a directory or file inside the source to a path, or a list of paths |
 | `ignore` | Patterns as for [`ignore`](#ignore), matched against the path inside this source |
 | `owner` | Default owner for files and directories in the source |
 | `group` | Default group for files and directories |
@@ -424,10 +469,12 @@ deployed like any other file unless it is listed under `ignore`.
 
 ### `targets`
 
-Maps a subdirectory of the source onto another path, which is how system files
-are managed. Only the first component of a file's path is looked up, so `etc`
-maps the whole `etc/` subtree; a key such as `etc/keyd` never matches. Values may
-start with `~` and may use template variables. A relative value is taken relative
+Maps a directory or file of the source onto another path, which is how system
+files are managed. A key is a path inside the source, written without
+attributes: `etc` maps the whole `etc/` subtree, `etc/keyd` only the `keyd/`
+directory beneath it, and a key naming a file, such as
+`etc/keyd/default.conf`, deploys that one file to the value, so it can rename
+or move it. Values may start with `~` and may use template variables. A relative value is taken relative
 to the global `target_base`, normally your home directory. See
 [Managing System Files](system-files.md).
 
@@ -453,6 +500,24 @@ targets:
     - .claude.personal       # ~/.claude.personal
     - .claude.work           # ~/.claude.work
 ```
+
+When several keys match a file, the one with the most path components wins, and
+the file deploys only to its values: with `etc: /etc` and
+`etc/keyd: /opt/keyd`, `etc/keyd/default.conf` lands in `/opt/keyd` and not
+in `/etc/keyd`. To deploy it to both, list both paths under the longer key.
+
+```yaml
+targets:
+  etc: /etc
+  etc/keyd/default.conf: /etc/keyd/main.conf   # one file, renamed
+  skills/foo:                                  # one subtree, two places
+    - .claude/skills/foo
+    - .agents/skills/foo
+```
+
+`mate add` of a file under a mapped path puts it under the matching key in the
+source. `mate rename` refuses a file that a key names exactly: rename the key and
+the file by hand.
 
 Files outside the mapped directories still deploy to the source's normal target
 base. `targets` is ignored if the same `.mate.yaml` sets `target_base`.

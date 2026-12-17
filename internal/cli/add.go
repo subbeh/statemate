@@ -276,17 +276,12 @@ func pathWithin(base, path string) bool {
 }
 
 func addFileToSource(targetPath string, info os.FileInfo, sourceDir string, cfg *config.Config, tree *source.Tree, renderer config.TemplateRenderer) error {
-	targetBase, err := resolveTargetBaseForAdd(sourceDir, targetPath, cfg.TargetBase, tree, renderer)
+	relPath, err := resolveRelPathForAdd(sourceDir, targetPath, cfg.TargetBase, tree, renderer)
 	if err != nil {
 		return err
 	}
 
-	relPath, err := computeRelativePath(targetPath, targetBase)
-	if err != nil {
-		return fmt.Errorf("computing relative path: %w", err)
-	}
-
-	destName := filepath.Base(relPath)
+	destName := source.EscapeName(filepath.Base(relPath))
 	if addForProfile != "" {
 		destName = destName + "#profile:" + addForProfile
 	}
@@ -385,7 +380,9 @@ func promptSourceSelection(sources []string) (int, error) {
 	return idx, nil
 }
 
-func resolveTargetBaseForAdd(sourceDir, targetPath, globalTargetBase string, tree *source.Tree, renderer config.TemplateRenderer) (string, error) {
+// resolveRelPathForAdd returns the path, relative to sourceDir, that targetPath
+// is added at.
+func resolveRelPathForAdd(sourceDir, targetPath, globalTargetBase string, tree *source.Tree, renderer config.TemplateRenderer) (string, error) {
 	dirCfg, err := config.LoadDirConfigRaw(sourceDir, renderer)
 	if err != nil {
 		// Treating a broken .mate.yaml as absent would offer to create one,
@@ -393,12 +390,51 @@ func resolveTargetBaseForAdd(sourceDir, targetPath, globalTargetBase string, tre
 		return "", fmt.Errorf("loading .mate.yaml in %s: %w", sourceDir, err)
 	}
 
-	// Check if file is under global target base
 	globalBase := expandPath(globalTargetBase)
 	if globalBase == "" {
 		home, _ := os.UserHomeDir()
 		globalBase = home
 	}
+
+	if dirCfg != nil && dirCfg.TargetBase == "" {
+		if rel, ok := mappedSourcePath(dirCfg.Targets, targetPath, globalBase); ok {
+			return rel, nil
+		}
+	}
+
+	targetBase, err := resolveTargetBaseForAdd(dirCfg, sourceDir, targetPath, globalBase, tree)
+	if err != nil {
+		return "", err
+	}
+	relPath, err := computeRelativePath(targetPath, targetBase)
+	if err != nil {
+		return "", fmt.Errorf("computing relative path: %w", err)
+	}
+	return relPath, nil
+}
+
+// mappedSourcePath maps targetPath back through a `targets` mapping: a target
+// under a key's value is added at <key>/<rest>. The longest matching value wins,
+// as the most specific key wins when deploying.
+func mappedSourcePath(targets map[string]config.StringList, targetPath, globalBase string) (string, bool) {
+	rel, bestLen := "", -1
+	for key, values := range targets {
+		for _, value := range values {
+			value = expandPath(value)
+			if !filepath.IsAbs(value) {
+				value = filepath.Join(globalBase, value)
+			}
+			if len(value) > bestLen && pathWithin(value, targetPath) {
+				rest, _ := filepath.Rel(value, targetPath)
+				rel, bestLen = filepath.Join(key, rest), len(value)
+			}
+		}
+	}
+	return rel, bestLen >= 0
+}
+
+func resolveTargetBaseForAdd(dirCfg *config.DirConfig, sourceDir, targetPath, globalBase string, tree *source.Tree) (string, error) {
+	// Check if file is under global target base
 	fileUnderGlobal := strings.HasPrefix(targetPath, globalBase+string(filepath.Separator)) || targetPath == globalBase
 
 	// Case 1: No .mate.yaml exists
@@ -420,15 +456,6 @@ func resolveTargetBaseForAdd(sourceDir, targetPath, globalTargetBase string, tre
 	if dirCfg.TargetBase == "" {
 		if fileUnderGlobal {
 			return globalBase, nil
-		}
-		// Check if file falls under a targets mapping
-		for _, mappedBases := range dirCfg.Targets {
-			for _, mappedBase := range mappedBases {
-				mappedBase = expandPath(mappedBase)
-				if strings.HasPrefix(targetPath, mappedBase+string(filepath.Separator)) || targetPath == mappedBase {
-					return filepath.Dir(mappedBase), nil
-				}
-			}
 		}
 		// Check if source already has files
 		if sourceHasFiles(sourceDir, tree) {
@@ -456,7 +483,7 @@ func resolveAttrsPath(baseDir, relPath string) string {
 		if part == "." {
 			continue
 		}
-		exact := filepath.Join(current, part)
+		exact := filepath.Join(current, source.EscapeName(part))
 		if _, err := os.Stat(exact); err == nil {
 			current = exact
 			continue
@@ -473,8 +500,7 @@ func resolveAttrsPath(baseDir, relPath string) string {
 				continue
 			}
 			name := e.Name()
-			baseName := strings.SplitN(name, "#", 2)[0]
-			if baseName == part {
+			if baseName, _ := source.ParseAttrs(name); baseName == part {
 				current = filepath.Join(current, name)
 				found = true
 				break

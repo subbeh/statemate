@@ -12,7 +12,7 @@ Features:
 - Profile-based configuration with auto-detection
 - Template rendering with Go text/template
 - Age encryption for sensitive files
-- Declarative package management (brew, pacman, and the AUR via yay or paru)
+- Declarative package management (brew, pacman, the AUR via yay or paru, uv tools, and npm globals)
 - System file management with permission control
 
 Use "mate [command] --help" for more information about a command.
@@ -33,6 +33,7 @@ Use "mate [command] --help" for more information about a command.
 
 * [mate add](mate_add.md)	 - Add a file or directory to source
 * [mate apply](mate_apply.md)	 - Apply configuration to target
+* [mate audit](mate_audit.md)	 - List the changes of recent runs
 * [mate cat](mate_cat.md)	 - Print a file, decrypting it if needed
 * [mate check](mate_check.md)	 - Check if configuration is in sync
 * [mate clean](mate_clean.md)	 - Remove orphaned files
@@ -46,7 +47,7 @@ Use "mate [command] --help" for more information about a command.
 * [mate eval](mate_eval.md)	 - Render a template file
 * [mate forget](mate_forget.md)	 - Remove files from tracking
 * [mate hooks](mate_hooks.md)	 - Manage hooks
-* [mate init](mate_init.md)	 - Initialize a new statemate repository
+* [mate init](mate_init.md)	 - Set up this machine from a repository, or start a new one
 * [mate managed](mate_managed.md)	 - List all managed files
 * [mate packages](mate_packages.md)	 - Manage packages
 * [mate profile](mate_profile.md)	 - Show active profile

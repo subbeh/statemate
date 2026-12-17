@@ -48,6 +48,7 @@ const descriptionScanLines = 10
 var (
 	descriptionPattern = regexp.MustCompile(`(?i)^#\s*description:\s*(.*)$`)
 	onchangePattern    = regexp.MustCompile(`(?i)^#\s*onchange:\s*(.*)$`)
+	tagsPattern        = regexp.MustCompile(`(?i)^#\s*tags:\s*(.*)$`)
 )
 
 // ReadDescription returns the script's "# Description: ..." comment, if any.
@@ -58,6 +59,13 @@ var (
 func ReadDescription(path string) string {
 	desc, _ := readHeader(path, descriptionPattern)
 	return desc
+}
+
+// ReadTags returns the whitespace-separated tags in a script's "# Tags: ..."
+// comment, read like the description.
+func ReadTags(path string) []string {
+	value, _ := readHeader(path, tagsPattern)
+	return strings.Fields(value)
 }
 
 // ReadOnchange returns the triggers in a script's "# Onchange: ..." comment, read
@@ -178,7 +186,8 @@ func canMarkSkipped(script *Script) bool {
 	return false
 }
 
-func isInteractive() bool {
+// IsInteractive reports whether there is a terminal to confirm scripts on.
+func IsInteractive() bool {
 	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
@@ -307,7 +316,7 @@ func (e *Executor) Execute(scripts Scripts) (*ExecuteResult, error) {
 		// Without a terminal we cannot ask, so skip rather than run unreviewed
 		// code unattended. Callers warn about this. A #noconfirm script needs no
 		// answer, so it runs anyway.
-		if !e.force && !script.NoConfirm && !isInteractive() {
+		if !e.force && !script.NoConfirm && !IsInteractive() {
 			result.SkippedNoTTY = append(result.SkippedNoTTY, describe(script))
 			result.Skipped++
 			continue
@@ -428,7 +437,7 @@ func ShouldRun(script *Script, db *state.DB, changed ChangedSources) (bool, stri
 		}
 		return false, "no source changes", nil
 
-	case FreqAlways:
+	case FreqAlways, FreqInit:
 		return true, "", nil
 
 	case FreqDaily:
@@ -501,7 +510,7 @@ func PendingScripts(scripts Scripts, db *state.DB, changed ChangedSources) (Scri
 
 func (e *Executor) run(script *Script, extraEnv ...string) (err error) {
 	defer func() {
-		if err != nil {
+		if err != nil && script.Frequency != FreqInit {
 			err = errors.Join(err, e.db.RecordScriptFailure(script.Path))
 		}
 	}()

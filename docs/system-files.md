@@ -24,8 +24,9 @@ arch/
   .config/hypr/hyprland.conf      →  ~/.config/hypr/hyprland.conf
 ```
 
-Only the first path component is looked up in `targets`, so `etc` maps the whole
-subtree. Everything that does not match a mapping still deploys relative to your
+`etc` maps the whole subtree. A key can also name a deeper directory or a single
+file, such as `etc/keyd/default.conf`, and the longest matching key wins (see
+[`targets`](configuration.md#targets)). Everything that does not match a mapping still deploys relative to your
 home directory, so one source can hold a tool's system files and its user
 configuration side by side.
 

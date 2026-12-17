@@ -27,7 +27,7 @@ Features:
   - Profile-based configuration with auto-detection
   - Template rendering with Go text/template
   - Age encryption for sensitive files
-  - Declarative package management (brew, pacman, and the AUR via yay or paru)
+  - Declarative package management (brew, pacman, the AUR via yay or paru, uv tools, and npm globals)
   - System file management with permission control
 
 Use "mate [command] --help" for more information about a command.`,
@@ -67,13 +67,16 @@ func Execute() error {
 		slog.Error("failed", "err", err)
 		cmd.PrintErrln(color.RedString("Error:"), errorMessage(err))
 	}
+	if err := auditLog.save(); err != nil {
+		cmd.PrintErrln(color.YellowString("Warning:"), "recording audit log:", err)
+	}
 	return err
 }
 
 // errorMessage shortens errors whose wrapping only buries the fix. A missing
 // secret is reported from deep inside template rendering, behind the file, the
 // template line and the function call, when all that matters is which secret it
-// is and that 'mate secrets fetch' caches it. A missing identity likewise only needs
+// is and that 'mate secrets update' caches it. A missing identity likewise only needs
 // its own message.
 func errorMessage(err error) string {
 	var notCached *secrets.NotCachedError

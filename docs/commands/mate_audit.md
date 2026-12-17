@@ -1,34 +1,34 @@
-# mate secrets fetch
+# mate audit
 
-Fetch secrets from providers
+List the changes of recent runs
 
 ## Synopsis
 
-Find every secret reference in templates, fetch the values from Bitwarden, and
-store them in the encrypted cache.
+List what recent mate runs changed, newest first.
 
-Every reference is fetched again, not only missing ones. With a pattern, only
-the item with exactly that name is fetched, or every item whose name starts
-with a prefix ending in '*'.
-
-Needs the bw CLI, logged in, and an age identity to encrypt the cache with. A
-locked vault is unlocked for you.
+Every run that changes something records its changes in the state database:
+each target file written, moved or removed, each change to the source tree,
+each forget, script, hook and package install, each secrets update that changed
+a secret, and the error the run ended with. These are the info-level records
+of the log file, kept whether or not a log file is set. A --dry-run, and a run
+that only reads, records nothing. The newest 100 runs are kept.
 
 ```
-mate secrets fetch [pattern] [flags]
+mate audit [flags]
 ```
 
 ## Examples
 
 ```
-  mate secrets fetch
-  mate secrets fetch 'github*'
+  mate audit
+  mate audit -n 3
 ```
 
 ## Options
 
 ```
-  -h, --help   help for fetch
+  -h, --help       help for audit
+  -n, --runs int   number of runs to list (default 10)
 ```
 
 ## Options inherited from parent commands
@@ -44,5 +44,5 @@ mate secrets fetch [pattern] [flags]
 
 ## SEE ALSO
 
-* [mate secrets](mate_secrets.md)	 - Manage secrets
+* [mate](mate.md)	 - Statemate - system configuration management
 

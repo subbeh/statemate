@@ -1,5 +1,5 @@
 // Package plan resolves what one run of mate works from (the Env) and what the
-// sources say should be on disk for it (the Plan). See GLOSSARY.md.
+// sources say should be on disk for it (the Plan).
 package plan
 
 import (
@@ -42,8 +42,8 @@ type Env struct {
 
 // NewEnv loads and validates the config at cfgPath, and detects the profile
 // when profileName is empty.
-func NewEnv(cfgPath, profileName string) (*Env, error) {
-	cfg, err := config.Load(cfgPath)
+func NewEnv(cfgPath, profileName string, opts ...config.LoadOption) (*Env, error) {
+	cfg, err := config.Load(cfgPath, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
 	}

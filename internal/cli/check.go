@@ -15,9 +15,10 @@ var checkCmd = &cobra.Command{
 	Long: `Exit 0 if every managed file is in sync, and 1 if any would change.
 
 Only files count: pending changes and conflicts. Orphans, missing packages,
-pending scripts and secrets do not. Hooks are validated as well, so a broken
-hook fails the check, and so does any other error, such as a config that does
-not load. Use -q to print nothing and rely on the exit code.`,
+pending scripts and secrets do not. Hooks and init: are validated as well, so a
+broken hook fails the check, and so does any other error, such as a config that
+does not load. An init: outside the root config only gets a warning. Use -q to
+print nothing and rely on the exit code.`,
 	Example: `  mate check -q || echo "dotfiles out of sync"`,
 	RunE:    runCheck,
 }
@@ -45,6 +46,12 @@ func runCheck(cmd *cobra.Command, args []string) error {
 	// mate apply runs the same check before it writes anything.
 	if _, _, err := collectHooks(env.Config, env.SourcePaths, env.Scanner); err != nil {
 		return err
+	}
+	if err := checkInit(env.Config); err != nil {
+		return err
+	}
+	if !checkQuiet {
+		warnMisplacedInit(env)
 	}
 
 	if p.Tree.HasConflicts() {

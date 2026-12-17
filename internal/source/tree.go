@@ -15,6 +15,8 @@ type Entry struct {
 	Attrs      Attrs
 	IsDir      bool
 	Mode       os.FileMode
+	// Pinned is set when a `targets` key names this entry's whole path.
+	Pinned bool
 
 	// Generated entries have no source file - content is provided directly
 	Generated        bool
@@ -123,4 +125,33 @@ func (t *Tree) EmptyDirTargets() map[string]bool {
 		}
 	}
 	return empty
+}
+
+// Select returns the tree without the targets that selection marks false, and
+// without the directories that held nothing else: those would be created empty.
+func (t *Tree) Select(selection map[string]bool) *Tree {
+	empty := t.EmptyDirTargets()
+	needed := make(map[string]bool)
+	var kept []*Entry
+	for _, e := range t.Entries {
+		checked, listed := selection[e.TargetPath]
+		if listed && !checked {
+			continue
+		}
+		kept = append(kept, e)
+		if e.IsDir && !empty[e.TargetPath] && !listed {
+			continue
+		}
+		for p := e.TargetPath; !needed[p]; p = filepath.Dir(p) {
+			needed[p] = true
+		}
+	}
+
+	selected := &Tree{Conflicts: t.Conflicts}
+	for _, e := range kept {
+		if !e.IsDir || needed[e.TargetPath] {
+			selected.Entries = append(selected.Entries, e)
+		}
+	}
+	return selected
 }

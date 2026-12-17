@@ -46,7 +46,15 @@ age:
 **Without the private key, every `#enc` file is unrecoverable.** Store a copy
 somewhere that does not depend on this repository. A password manager works well:
 statemate's author keeps it as a custom field of a Bitwarden item, which is also
-what makes [bootstrapping a new machine](new-machine.md) a single step.
+what makes [setting up a new machine](new-machine.md) a single step: `mate init`
+writes the key back from there, when `mate.yaml` says where it is kept:
+
+```yaml
+init:
+  files:
+    - target: ~/.config/statemate/key.txt
+      content: '{{ bitwarden "statemate" "field" "age-key" }}'
+```
 
 Instead of a file, you can have statemate read the key from the password manager
 on demand with `identity_command`:
@@ -126,10 +134,10 @@ once:
 
 ```bash
 bw login
-mate secrets fetch
+mate secrets update
 ```
 
-`mate secrets fetch` finds every reference, asks for your master password if the
+`mate secrets update` finds every reference, asks for your master password if the
 vault is locked, and stores the values in a local cache encrypted with your age
 identity. From then on `mate apply`, `status` and `diff` read the cache and never
 touch the vault, and `mate apply` fetches only references it has not seen before.
@@ -170,7 +178,7 @@ the YAML block scalar. See [`generate`](configuration.md#generate).
 | `mate encrypt`, `mate add --encrypt` | `recipients` |
 | Deploying, `mate cat`, `mate eval` on an `#enc` file | `identity` or `identity_command` |
 | `mate edit` on an `#enc` file | both |
-| `mate secrets fetch`, and the secrets cache in general | `identity` or `identity_command`, plus `bw` |
+| `mate secrets update`, and the secrets cache in general | `identity` or `identity_command`, plus `bw` |
 | Importing into an `#enc` source ([`#import`](attributes.md#import)) | `recipients` |
 
 Without the identity, statemate stops with an error instead of deploying

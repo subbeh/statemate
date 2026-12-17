@@ -24,8 +24,13 @@ test:
 lint:
 	golangci-lint run
 
+BIN_DIR := $(or $(XDG_BIN_HOME),$(HOME)/.local/bin)
+
+# Rename over the target: replaces a symlink and avoids "text file busy".
 install: build
-	cp $(BINARY) $(GOPATH)/bin/
+	mkdir -p $(BIN_DIR)
+	install -m 755 $(BINARY) $(BIN_DIR)/.$(BINARY).new
+	mv -f $(BIN_DIR)/.$(BINARY).new $(BIN_DIR)/$(BINARY)
 
 clean:
 	rm -f $(BINARY)

@@ -4,14 +4,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"charm.land/huh/v2"
 	"filippo.io/age"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
+	"github.com/subbeh/statemate/internal/state"
 )
 
 // hookRepo is a throwaway repository for running mate apply end to end. Every
@@ -247,6 +250,138 @@ hooks:
 	}
 }
 
+// d at the apply prompt shows the diff of the listed files and asks again;
+// the answer after it still decides whether the files are written.
+func TestApply_DiffAtConfirmPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		input   string
+		applied bool
+	}{
+		{name: "enter applies", input: "d\n\n", applied: true},
+		{name: "n cancels", input: "d\nn\n", applied: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHookRepo(t, "sources: [other]\n")
+			withStdin(t, tc.input)
+
+			origNoScripts := noScripts
+			noScripts = true
+			defer func() { noScripts = origNoScripts }()
+
+			cmd := &cobra.Command{Use: "apply", RunE: runApply}
+			cmd.Flags().String("config", "", "")
+			cmd.Flags().String("profile", "", "")
+			addScopeFlag(cmd)
+
+			stdoutR, stdoutW, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			origOut := os.Stdout
+			os.Stdout = stdoutW
+			runErr := runApply(cmd, nil)
+			os.Stdout = origOut
+			_ = stdoutW.Close()
+			out, _ := io.ReadAll(stdoutR)
+
+			if runErr != nil {
+				t.Fatalf("apply failed: %v", runErr)
+			}
+			got := string(out)
+			if n := strings.Count(got, "Apply these changes?"); n != 2 {
+				t.Errorf("want the prompt twice, got %d:\n%s", n, got)
+			}
+			if !strings.Contains(got, "=== ~/.config/other/other.txt ===") || !strings.Contains(got, "+y") {
+				t.Errorf("diff of other.txt missing:\n%s", got)
+			}
+			_, err = os.Stat(filepath.Join(r.home, ".config", "other", "other.txt"))
+			if applied := err == nil; applied != tc.applied {
+				t.Errorf("other.txt written = %v, want %v", applied, tc.applied)
+			}
+		})
+	}
+}
+
+// s at the apply prompt applies only what stays checked: an unchecked file, its
+// directory, state row and orphan stay as they are, and nothing that matches
+// only unchecked files is due.
+func TestApply_SelectAtConfirmPrompt(t *testing.T) {
+	r := newHookRepo(t, "sources: [app, other]\n")
+	orphanSource := filepath.Join(r.dir, "other", ".config", "gone", "old.txt")
+	writeFile(t, orphanSource, "o\n", 0644)
+	if err := r.apply(t, []string{orphanSource}, ""); err != nil {
+		t.Fatalf("first apply failed: %v", err)
+	}
+	if err := os.Remove(orphanSource); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{"app", "other"} {
+		writeFile(t, filepath.Join(r.dir, src, ".matescripts", src+"-changed.sh#onchange#after"), "#!/bin/sh\n", 0755)
+	}
+	target := func(rel string) string { return filepath.Join(r.home, ".config", rel) }
+
+	// Keeps only other.txt checked.
+	origChecklist := runChecklist
+	defer func() { runChecklist = origChecklist }()
+	var labels []string
+	runChecklist = func(options []huh.Option[string]) ([]string, error) {
+		for _, o := range options {
+			labels = append(labels, o.Key)
+		}
+		return []string{target("other/other.txt")}, nil
+	}
+
+	clean = true
+	defer func() { clean = false }()
+	withStdin(t, "s\n")
+	cmd := &cobra.Command{Use: "apply", RunE: runApply}
+	cmd.Flags().String("config", "", "")
+	cmd.Flags().String("profile", "", "")
+	addScopeFlag(cmd)
+
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origErr := os.Stderr
+	os.Stderr = stderrW
+	runErr := runApply(cmd, nil)
+	os.Stderr = origErr
+	_ = stderrW.Close()
+	stderr, _ := io.ReadAll(stderrR)
+	if runErr != nil {
+		t.Fatalf("apply failed: %v", runErr)
+	}
+
+	want := []string{"~/.config/app/app.conf (new)", "~/.config/other/other.txt (new)", "~/.config/gone/old.txt (remove)"}
+	if !slices.Equal(labels, want) {
+		t.Errorf("checklist = %q, want %q", labels, want)
+	}
+	for rel, exists := range map[string]bool{"other/other.txt": true, "gone/old.txt": true, "app": false} {
+		if _, err := os.Stat(target(rel)); (err == nil) != exists {
+			t.Errorf("%s exists = %v, want %v", rel, err == nil, exists)
+		}
+	}
+
+	// Without a terminal a due script is named in a warning instead of run.
+	if got := string(stderr); !strings.Contains(got, "other-changed.sh") || strings.Contains(got, "app-changed.sh") {
+		t.Errorf("want only other-changed.sh due, got:\n%s", got)
+	}
+
+	db, err := state.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if fe, err := db.GetFile(target("app/app.conf")); err != nil || fe != nil {
+		t.Errorf("unchecked app.conf has a state row: %v, %v", fe, err)
+	}
+	if hooks, err := db.PendingHooks(); err != nil || len(hooks) != 0 {
+		t.Errorf("hook matching only unchecked files is pending: %v, %v", hooks, err)
+	}
+}
+
 // With nothing to read an answer from (cron, CI, `< /dev/null`), the install
 // prompt cannot be confirmed. Every manager with missing packages has to be
 // named in a warning, as skipped scripts are, instead of the first failed
@@ -360,5 +495,70 @@ age:
 	}
 	if string(got) != "s3cret" {
 		t.Errorf("generated file = %q, want %q", got, "s3cret")
+	}
+}
+
+// --clean removes only the orphans inside the scope, and runs the hooks that
+// match them.
+func TestApply_CleanRemovesInScopeOrphans(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		source   string
+		wantGone []string
+		wantKept []string
+	}{
+		{name: "no scope", wantGone: []string{"app/old.conf", "other/old.txt"}},
+		{name: "source scope", source: "app", wantGone: []string{"app/old.conf"}, wantKept: []string{"other/old.txt"}},
+		{name: "path scope", args: []string{"HOME/.config/other"}, wantGone: []string{"other/old.txt"}, wantKept: []string{"app/old.conf"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHookRepo(t, "sources: [app, other]\n")
+			writeFile(t, filepath.Join(r.dir, "app", ".config", "app", "old.conf"), "o\n", 0644)
+			writeFile(t, filepath.Join(r.dir, "other", ".config", "other", "old.txt"), "o\n", 0644)
+			if err := r.apply(t, nil, ""); err != nil {
+				t.Fatalf("first apply failed: %v", err)
+			}
+			for _, f := range []string{"app/.config/app/old.conf", "other/.config/other/old.txt"} {
+				if err := os.Remove(filepath.Join(r.dir, f)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.RemoveAll(r.marks); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(r.marks, 0755); err != nil {
+				t.Fatal(err)
+			}
+
+			clean = true
+			defer func() { clean = false }()
+			var args []string
+			for _, a := range tc.args {
+				args = append(args, strings.Replace(a, "HOME", r.home, 1))
+			}
+			if err := r.apply(t, args, tc.source); err != nil {
+				t.Fatalf("apply --clean failed: %v", err)
+			}
+
+			target := func(f string) string {
+				dir, name, _ := strings.Cut(f, "/")
+				return filepath.Join(r.home, ".config", dir, name)
+			}
+			for _, f := range tc.wantGone {
+				if _, err := os.Stat(target(f)); !os.IsNotExist(err) {
+					t.Errorf("orphan %s was not removed", f)
+				}
+			}
+			for _, f := range tc.wantKept {
+				if _, err := os.Stat(target(f)); err != nil {
+					t.Errorf("out-of-scope orphan %s was removed", f)
+				}
+			}
+			// app's own *.conf hook matches the removed old.conf.
+			if got, want := r.ran("app-own"), tc.source != "" || tc.args == nil; got != want {
+				t.Errorf("app-own hook ran = %v, want %v", got, want)
+			}
+		})
 	}
 }

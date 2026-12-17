@@ -23,7 +23,7 @@ func TestInitCommand(t *testing.T) {
 	initFormat = "yaml"
 	defer func() { initFormat = "" }()
 
-	err := runInit(nil, nil)
+	err := runInit(initCmd, nil)
 	if err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestInitCommand(t *testing.T) {
 	}
 
 	// Running init again should succeed (handles existing repos)
-	err = runInit(nil, nil)
+	err = runInit(initCmd, nil)
 	if err != nil {
 		t.Errorf("expected no error on existing repo, got: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestInitCommandTOML(t *testing.T) {
 	initFormat = "toml"
 	defer func() { initFormat = "" }()
 
-	err := runInit(nil, nil)
+	err := runInit(initCmd, nil)
 	if err != nil {
 		t.Fatalf("init failed: %v", err)
 	}

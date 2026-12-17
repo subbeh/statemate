@@ -41,7 +41,7 @@ Documentation is committed under `docs/` and split by who writes it:
 - **README.md** is a quick start that links into `docs/` - don't duplicate the
   reference there
 - **CHANGELOG.md** tracks user-facing changes
-- **`mkdocs.yml`** publishes `docs/` to GitHub Pages (Zensical) on push to `main`.
+- **`mkdocs.yml`** publishes `docs/` to GitHub Pages (Zensical) on each release tag.
   A new guide must be added to its `nav`; keep guides flat in `docs/`, since
   `docs_test.go` only reads top-level files
 
@@ -71,8 +71,9 @@ The same hook regenerates `docs/commands/` when `internal/cli/` changes, and rej
 the commit if the result is not staged.
 
 `.githooks/post-commit` (linked as `post-merge` and `post-checkout`) runs
-`make build-all` so `dist/`, which the installed `mate` symlinks to, tracks the
-checked-out code. It only warns when the build fails.
+`make build-all` so the cross-compiled builds in `dist/` track the checked-out
+code. It only warns when the build fails. The installed `mate` comes from
+`make install` (into `$XDG_BIN_HOME`, else `~/.local/bin`), which you run by hand.
 
 One-time setup after cloning (`core.hooksPath` is local git config, not version-controlled):
 
@@ -99,29 +100,22 @@ Write entries from the **user's** perspective (what they observe), not the imple
 
 ## Development Workflow
 
-Active development happens on the `develop` branch. Commit directly there — no feature branches or PRs needed during development.
+Every change reaches `main` through a pull request, squash-merged; there is no
+`develop` branch. `main` requires a PR and passing checks, admins included.
 
-1. **Work on develop**: `git checkout develop`
+1. **Branch from main**: `git checkout main && git pull && git checkout -b feat/<name>`
+   (type-prefixed, matching the commit types below)
 2. **Implement changes**: Update code
 3. **Update CHANGELOG.md** under `[Unreleased]` (mandatory — see above)
 4. **Run checks**: `make test` and `make lint` must pass
 5. **Commit**: Use conventional commit format, including CHANGELOG.md in the same commit
-6. **Push**: `git push` directly to develop
+6. **Push and open a PR** against `main`, titled in conventional commit format: the
+   title becomes the squash commit's subject
 
-When ready for a release, merge `develop` into `main` (via PR or direct merge).
-Tag the merge commit on main (`git tag -a vX.Y.Z -m vX.Y.Z`) to run the release
-workflow. Then merge `main` back into `develop` and push it:
-
-```bash
-git checkout develop && git merge --no-ff origin/main && git push
-```
-
-The tag sits on main's merge commit, so without this step develop never contains
-it and `git describe` -- the version `make build-all` stamps into `mate version`
--- keeps reporting the previous release. The repo deletes the head branch when a
-PR merges, so `develop` may have to be pushed back first anyway.
-
-**No direct pushes to main** — main is the stable release branch.
+To release, move the `[Unreleased]` CHANGELOG entries under the new version in a
+PR. Once it merges, tag that commit on `main` and push the tag
+(`git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`): this runs the release
+workflow and publishes the docs site.
 
 ## Commit Messages
 

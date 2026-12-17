@@ -3,6 +3,7 @@ package scripts
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,7 @@ func TestParseScriptName(t *testing.T) {
 		// Profile attribute
 		{"00-init.sh#once#before#profile:arch", "init.sh", FreqOnce, TimingBefore, false, "arch", 0},
 		{"01-setup.sh#always#after#profile:work", "setup.sh", FreqAlways, TimingAfter, false, "work", 1},
+		{"10-gh-auth.sh#init#after#profile:work", "gh-auth.sh", FreqInit, TimingAfter, false, "work", 10},
 	}
 
 	for _, tc := range tests {
@@ -156,6 +158,7 @@ func TestScriptsAutomatic(t *testing.T) {
 		{Name: "b", Frequency: FreqAlways},
 		{Name: "c", Frequency: FreqManual},
 		{Name: "d", Frequency: FreqOnchange},
+		{Name: "e", Frequency: FreqInit},
 	}
 
 	auto := scripts.Automatic()
@@ -164,8 +167,8 @@ func TestScriptsAutomatic(t *testing.T) {
 	}
 
 	for _, s := range auto {
-		if s.Frequency == FreqManual {
-			t.Errorf("automatic scripts should not include manual: %s", s.Name)
+		if s.Frequency == FreqManual || s.Frequency == FreqInit {
+			t.Errorf("automatic scripts should not include %s: %s", s.Frequency, s.Name)
 		}
 	}
 }
@@ -258,6 +261,48 @@ func TestCheckScriptName(t *testing.T) {
 		err := CheckScriptName(name)
 		if (wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), wantErr)) {
 			t.Errorf("CheckScriptName(%q) = %v, want %q", name, err, wantErr)
+		}
+	}
+}
+
+func TestReadTags(t *testing.T) {
+	dir := t.TempDir()
+	tagged := filepath.Join(dir, "tagged.sh")
+	if err := os.WriteFile(tagged, []byte("#!/bin/sh\n#  TAGS:  update  brew \necho\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadTags(tagged); !slices.Equal(got, []string{"update", "brew"}) {
+		t.Errorf("ReadTags = %q", got)
+	}
+	plain := filepath.Join(dir, "plain.sh")
+	if err := os.WriteFile(plain, []byte("#!/bin/sh\necho\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadTags(plain); len(got) != 0 {
+		t.Errorf("ReadTags without a comment = %q", got)
+	}
+}
+
+func TestScriptsByTags(t *testing.T) {
+	s := Scripts{
+		{Name: "a", Tags: []string{"update", "brew"}},
+		{Name: "b", Tags: []string{"other"}},
+		{Name: "c"},
+	}
+	for _, tc := range []struct {
+		tags []string
+		want []string
+	}{
+		{[]string{"update"}, []string{"a"}},
+		{[]string{"brew", "other"}, []string{"a", "b"}},
+		{[]string{"missing"}, nil},
+	} {
+		var got []string
+		for _, script := range s.ByTags(tc.tags) {
+			got = append(got, script.Name)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("ByTags(%q) = %q, want %q", tc.tags, got, tc.want)
 		}
 	}
 }

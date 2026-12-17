@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,10 +22,10 @@ var ErrNoIdentity = errors.New("the secrets cache is encrypted with your age ide
 
 // errUnencryptedCache marks a cache written in the clear by an older mate. Its
 // contents are never parsed or echoed; the next fetch replaces it.
-var errUnencryptedCache = errors.New("secrets cache is not encrypted (written by an older mate); run 'mate secrets fetch' to replace it")
+var errUnencryptedCache = errors.New("secrets cache is not encrypted (written by an older mate); run 'mate secrets update' to replace it")
 
-// errNoCache means mate secrets fetch has never run on this machine.
-var errNoCache = errors.New("no secrets cache found (run 'mate secrets fetch')")
+// errNoCache means mate secrets update has never run on this machine.
+var errNoCache = errors.New("no secrets cache found (run 'mate secrets update')")
 
 type CacheKey struct {
 	Provider string `json:"provider"`
@@ -51,6 +52,12 @@ type Provider interface {
 	Name() string
 	Available() error
 	Fetch(items []FetchItem) (map[string]string, error)
+}
+
+// Loginer is a Provider that can log in on the terminal. Login does nothing when
+// someone already is.
+type Loginer interface {
+	Login() error
 }
 
 type FetchItem struct {
@@ -124,13 +131,9 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 	}
 
 	for providerName, provItems := range byProvider {
-		provider, ok := m.providers[providerName]
-		if !ok {
-			return nil, fmt.Errorf("unknown provider: %s", providerName)
-		}
-
-		if err := provider.Available(); err != nil {
-			return nil, fmt.Errorf("provider %s not available: %w", providerName, err)
+		provider, err := m.provider(providerName)
+		if err != nil {
+			return nil, err
 		}
 
 		values, err := provider.Fetch(provItems)
@@ -167,19 +170,60 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 	}
 
 	result.Unchanged = result.Total - result.Changed
-	slog.Info("secrets fetched", "total", result.Total, "changed", result.Changed)
+	// At info the log records what changed, and a fetch that changed no secret changed nothing.
+	level := slog.LevelInfo
+	if result.Changed == 0 {
+		level = slog.LevelDebug
+	}
+	slog.Log(context.Background(), level, "secrets fetched", "total", result.Total, "changed", result.Changed)
 	return result, nil
 }
 
+func (m *Manager) provider(name string) (Provider, error) {
+	provider, ok := m.providers[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown provider: %s", name)
+	}
+	if err := provider.Available(); err != nil {
+		return nil, fmt.Errorf("provider %s not available: %w", name, err)
+	}
+	return provider, nil
+}
+
+// GetLive reads a secret straight from its provider, logging in first when
+// nobody is. It never touches the cache: mate init needs secrets before the age
+// identity that encrypts the cache exists.
+func (m *Manager) GetLive(key CacheKey) (string, error) {
+	provider, err := m.provider(key.Provider)
+	if err != nil {
+		return "", err
+	}
+	if l, ok := provider.(Loginer); ok {
+		if err := l.Login(); err != nil {
+			return "", err
+		}
+	}
+
+	item := FetchItem{Key: key, Item: key.Item, Type: key.Type, Field: key.Field}
+	if key.Type == "attachment" {
+		item.Filename = key.Field
+	}
+	values, err := provider.Fetch([]FetchItem{item})
+	if err != nil {
+		return "", fmt.Errorf("fetching from %s: %w", key.Provider, err)
+	}
+	return values[key.String()], nil
+}
+
 // NotCachedError reports a secret missing from the cache. The fix is always
-// 'mate secrets fetch', so the CLI recognises it and prints that instead of the
+// 'mate secrets update', so the CLI recognises it and prints that instead of the
 // template and scanning context it was wrapped in.
 type NotCachedError struct {
 	Key string
 }
 
 func (e *NotCachedError) Error() string {
-	return fmt.Sprintf("secret not cached: %s (run 'mate secrets fetch')", e.Key)
+	return fmt.Sprintf("secret not cached: %s (run 'mate secrets update')", e.Key)
 }
 
 func (m *Manager) Get(key CacheKey) (string, error) {

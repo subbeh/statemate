@@ -21,9 +21,16 @@ is the only way to select a source. Repo-root scripts are not run under --source
 they apply to the whole repository.
 
 Before anything runs, the files about to change are listed (with the markers
-of 'mate status') and the apply asks to proceed. --noconfirm skips the list and
-the question; --force and --dry-run do too. Without a terminal to ask on, the
-apply stops: pass --noconfirm for automated runs.
+of 'mate status') and the apply asks to proceed: [Y]es (Enter also applies),
+[n]o, [d]iff, which shows the diff of the listed files through $PAGER (less
+by default, using 'diff_tool' when set) and asks again, or [s]elect. --noconfirm
+skips the list and the question; --force and --dry-run do too. Without a terminal
+to ask on, the apply stops: pass --noconfirm for automated runs.
+
+[s]elect opens a checklist of the listed changes, all checked: space toggles one
+and Enter applies the checked ones. Unchecked changes are skipped for this run
+and offered again on the next apply; #onchange scripts and hooks run as if they
+were not there. Other scripts and packages are not affected.
 
 Scripts due to run are confirmed individually before executing:
 
@@ -61,6 +68,11 @@ target is treated as authoritative and copied back into the source. Use it for
 files an application rewrites, such as ~/.claude/settings.json. If the source
 changed too, the conflict prompt still appears.
 
+--clean also removes orphaned files (see 'mate clean'): they are listed with a
+'-' marker before the apply asks to proceed, and removed after the files are
+written, so hooks matching them run with the others. With a path or --source,
+only orphans whose target or recorded source falls inside it are removed.
+
 ```
 mate apply [path] [flags]
 ```
@@ -68,6 +80,7 @@ mate apply [path] [flags]
 ## Options
 
 ```
+      --clean           also remove orphaned files
       --dry-run         show what would be done without making changes
       --force           overwrite conflicting targets and auto-confirm scripts, hooks and package installs
   -h, --help            help for apply
