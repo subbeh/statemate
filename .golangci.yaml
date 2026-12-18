@@ -1,0 +1,9 @@
+version: "2"
+
+linters:
+  exclusions:
+    rules:
+      # age deprecates its X25519 keys because they are not post-quantum.
+      # Existing setups use them, so mate has to keep supporting them.
+      - linters: [staticcheck]
+        text: 'SA1019: filippo\.io/age\.(GenerateX25519Identity|ParseX25519Recipient) is deprecated'
