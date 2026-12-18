@@ -28,7 +28,7 @@ make lint       # Run golangci-lint
 - `internal/packages/` - Package managers (brew, pacman, aur, uv, npm)
 - `internal/scripts/` - Lifecycle script execution
 - `internal/hooks/` - Command hooks
-- `internal/plan/` - Resolving what a path or command acts on
+- `internal/plan/` - What a run works from, and what the sources say should be on disk
 - `internal/secrets/` - Secret providers and discovery
 - `internal/util/` - Shared helpers (commands, prompts, paths)
 
