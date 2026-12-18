@@ -39,7 +39,7 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v9
         with:
           # Must be built with at least go.mod's Go version, or it refuses to load.
           version: v2.15
