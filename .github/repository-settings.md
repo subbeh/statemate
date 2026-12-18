@@ -12,7 +12,6 @@ Settings > Branches, rule for `main`.
       `changelog`, each with GitHub Actions as the source. `test (macos-latest)`
       still runs but is not required: hosted macOS runners can queue until the
       job is cancelled, which would block every merge
-- [ ] Require branches to be up to date before merging
 - [ ] Do not allow bypassing the above settings, so the maintainer's changes go
       through pull requests too
 - [ ] Block force pushes and deletions
