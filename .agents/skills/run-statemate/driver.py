@@ -20,17 +20,17 @@ real pseudo-terminal so interactive prompts behave as they do for a user.
 Usage
 -----
     # Build a scratch repo and print its layout
-    python3 .claude/skills/run-statemate/driver.py scaffold
+    python3 .agents/skills/run-statemate/driver.py scaffold
 
     # Run any mate command in the scratch repo (non-interactive)
-    python3 .claude/skills/run-statemate/driver.py run status
-    python3 .claude/skills/run-statemate/driver.py run managed
+    python3 .agents/skills/run-statemate/driver.py run status
+    python3 .agents/skills/run-statemate/driver.py run managed
 
     # Run under a PTY, feeding keystrokes to prompts one per line
-    python3 .claude/skills/run-statemate/driver.py pty --keys $'y\\n' apply
+    python3 .agents/skills/run-statemate/driver.py pty --keys $'y\\n' apply
 
     # Full end-to-end check (exits non-zero on failure)
-    python3 .claude/skills/run-statemate/driver.py smoke
+    python3 .agents/skills/run-statemate/driver.py smoke
 
 The scratch repo is kept at $STATEMATE_SCRATCH (default: a fresh mktemp dir,
 printed on scaffold). Reuse it across calls by exporting that variable.

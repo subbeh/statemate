@@ -20,7 +20,7 @@ Two traps make ad-hoc testing give wrong answers:
   `printf 'y\n' | mate apply` cannot test the confirmation prompts — it silently
   exercises the wrong code path.
 
-`.claude/skills/run-statemate/driver.py` handles both: it builds a disposable
+`.agents/skills/run-statemate/driver.py` handles both: it builds a disposable
 dotfiles repo, isolates all state, and can run mate under a real pseudo-terminal.
 
 All paths below are relative to the repo root.
@@ -49,7 +49,7 @@ The driver builds automatically, so you rarely need this directly.
 **One command verifies the whole surface.** Start here:
 
 ```bash
-python3 .claude/skills/run-statemate/driver.py smoke
+python3 .agents/skills/run-statemate/driver.py smoke
 ```
 
 Exits non-zero on failure. On success it prints 13 `ok:` lines and the scratch
@@ -77,7 +77,7 @@ Create a scratch repo once and reuse it across calls:
 
 ```bash
 export STATEMATE_SCRATCH=$(mktemp -d)/sm
-python3 .claude/skills/run-statemate/driver.py scaffold
+python3 .agents/skills/run-statemate/driver.py scaffold
 ```
 
 The scaffold covers a plain file, a `#tmpl` file, a `#perm-r:755` directory,
@@ -87,9 +87,9 @@ a per-source `.mate.yaml` with packages, and two scripts (`#once#before` with a
 Run any mate command against it — stdin closed, non-interactive:
 
 ```bash
-python3 .claude/skills/run-statemate/driver.py run status
-python3 .claude/skills/run-statemate/driver.py run managed
-python3 .claude/skills/run-statemate/driver.py run apply --no-scripts --noconfirm
+python3 .agents/skills/run-statemate/driver.py run status
+python3 .agents/skills/run-statemate/driver.py run managed
+python3 .agents/skills/run-statemate/driver.py run apply --no-scripts --noconfirm
 ```
 
 `apply` still prints the package prompt (`Install? [y/N]`) — with stdin closed it
@@ -99,10 +99,10 @@ reads EOF and declines, then proceeds, so you'll see `applied 3` after it.
 
 ```bash
 # Decline both script prompts
-python3 .claude/skills/run-statemate/driver.py pty --keys $'n\nn\n' apply
+python3 .agents/skills/run-statemate/driver.py pty --keys $'n\nn\n' apply
 
 # Run the first, mark the second as done
-python3 .claude/skills/run-statemate/driver.py pty --keys $'y\ns\n' apply
+python3 .agents/skills/run-statemate/driver.py pty --keys $'y\ns\n' apply
 ```
 
 Verified prompt output — note `once` offers `[s]kip` and `always` does not:
