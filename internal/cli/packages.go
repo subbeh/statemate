@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 
 	"github.com/fatih/color"
@@ -104,6 +105,7 @@ func runPackagesList(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	}
+	_ = warnUnchecked(results)
 
 	var data [][]string
 	for _, result := range results {
@@ -198,6 +200,7 @@ func runPackagesApply(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	}
+	unchecked := warnUnchecked(results)
 
 	anyChanges := false
 	for _, result := range results {
@@ -208,8 +211,10 @@ func runPackagesApply(cmd *cobra.Command, args []string) error {
 	}
 
 	if !anyChanges {
-		fmt.Println(color.GreenString("All packages are in sync"))
-		return nil
+		if unchecked == nil {
+			fmt.Println(color.GreenString("All packages are in sync"))
+		}
+		return unchecked
 	}
 
 	for _, result := range results {
@@ -272,5 +277,21 @@ func runPackagesApply(cmd *cobra.Command, args []string) error {
 		fmt.Println(color.GreenString("Done"))
 	}
 
-	return nil
+	return unchecked
+}
+
+// warnUnchecked names the managers that could not tell what is installed, and
+// returns an error for a caller that must not go on without them.
+func warnUnchecked(results []packages.SyncResult) error {
+	var names []string
+	for _, r := range results {
+		if r.Err != nil {
+			fmt.Fprintf(os.Stderr, "%s skipping %s packages: %v\n", color.YellowString("Warning:"), r.Manager, r.Err)
+			names = append(names, r.Manager)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return fmt.Errorf("could not check which packages are installed: %s", strings.Join(names, ", "))
 }

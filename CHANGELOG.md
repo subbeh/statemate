@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- `mate packages apply --prune` no longer removes a declared package that moved between the AUR and the official repositories. One declared for `aur` was also reported as missing for good once it was in the repositories
+- A package manager that fails to say what is installed is skipped with a warning that names it, and the others go on. `mate apply` and `mate status` skipped the packages of every manager, with only `exit status 2` for a reason. `mate packages apply` installs the rest and then fails
+- When `brew list` fails, brew is skipped the same way. All of its packages were reported as missing, and `--prune` could remove one declared by an alias
+- `mate packages list --all` and `mate packages apply --prune` work with an AUR helper installed and no AUR packages. They failed with `exit status 1`
 - An `#onchange` script that was due but did not run is offered again on the next `mate apply`: after `[n]o`, with `--no-scripts`, without a terminal, or when an earlier script or package install failed. It was forgotten, since its changes were already in place
 - `mate delete`, `mate clean` and `mate rename` keep a hook that failed or was skipped pending, so the next `mate apply` offers it. It was forgotten
 - `mate delete`, `mate clean` and `mate rename` stop at a broken hook before they change anything. The files were already gone when they reported it

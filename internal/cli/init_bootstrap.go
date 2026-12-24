@@ -158,6 +158,11 @@ func (b *bootstrap) installPackages() error {
 	if err != nil {
 		return fmt.Errorf("init.packages: %w", err)
 	}
+	for _, r := range results {
+		if r.Err != nil {
+			return fmt.Errorf("init.packages: %w", r.Err)
+		}
+	}
 	unconfirmed, err := installMissing(results, cfg, false, initYes, plan.Scope{})
 	if err == nil && len(unconfirmed) > 0 {
 		return errNoTerminal

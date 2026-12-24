@@ -1,8 +1,12 @@
 package packages
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
+
+	"github.com/subbeh/statemate/internal/util"
 )
 
 type Manager interface {
@@ -60,6 +64,23 @@ func unqualifiedName(name string) string {
 		return name[i+1:]
 	}
 	return name
+}
+
+// query runs a command that reports on packages. Its error names the command and
+// has what it printed, since a caller goes on without this manager.
+func query(name string, args ...string) (string, error) {
+	out, err := util.Command(name, args...).Output()
+	if err == nil {
+		return string(out), nil
+	}
+	err = fmt.Errorf("%s: %w", strings.Join(append([]string{name}, args...), " "), err)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if msg := strings.TrimSpace(string(exit.Stderr)); msg != "" {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
+	}
+	return string(out), err
 }
 
 type Package struct {

@@ -70,8 +70,8 @@ func (n *NPMManager) QueryInstalled(pkgs []string) ([]Package, error) {
 func (n *NPMManager) globals() ([]Package, error) {
 	// npm ls exits non-zero on problems like an invalid peer dep but still prints
 	// the tree, so parse whatever it wrote before giving up.
-	out, err := util.Command("npm", "ls", "-g", "--depth=0", "--json").Output()
-	packages, perr := parseNPMList(out)
+	out, err := query("npm", "ls", "-g", "--depth=0", "--json")
+	packages, perr := parseNPMList([]byte(out))
 	if perr != nil {
 		if err != nil {
 			return nil, err

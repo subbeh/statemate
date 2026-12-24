@@ -1,7 +1,6 @@
 package packages
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
@@ -73,13 +72,10 @@ func (i *brewIndex) has(name string) bool {
 	return i.short[unqualifiedName(name)]
 }
 
-// brewPrefix returns Homebrew's install prefix, or "" when brew cannot say.
-func brewPrefix() string {
-	out, err := util.Command("brew", "--prefix").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+// brewPrefix returns Homebrew's install prefix.
+func brewPrefix() (string, error) {
+	out, err := query("brew", "--prefix")
+	return strings.TrimSpace(out), err
 }
 
 // canonicalOptName maps a declared name to the formula Homebrew has installed it
@@ -116,51 +112,32 @@ func canonicalOptName(prefix, name string) string {
 }
 
 // listNames runs a `brew list`-style command and returns the names it printed.
-func listNames(args ...string) []string {
-	cmd := util.Command("brew", args...)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil
+func listNames(args ...string) ([]string, error) {
+	out, err := query("brew", args...)
+	if err != nil {
+		return nil, err
 	}
-
-	var names []string
-	scanner := bufio.NewScanner(&out)
-	for scanner.Scan() {
-		if name := strings.TrimSpace(scanner.Text()); name != "" {
-			names = append(names, name)
-		}
-	}
-	return names
+	return strings.Fields(out), nil
 }
 
 func (b *BrewManager) ListInstalled() ([]Package, error) {
 	// brew leaves lists only explicitly installed formulae, not dependencies. It
 	// reports tap formulae fully qualified.
-	cmd := util.Command("brew", "leaves", "--installed-on-request")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil, err
-	}
-
-	var packages []Package
-	scanner := bufio.NewScanner(&out)
-	for scanner.Scan() {
-		name := strings.TrimSpace(scanner.Text())
-		if name != "" {
-			packages = append(packages, Package{Name: name})
-		}
-	}
-	if err := scanner.Err(); err != nil {
+	names, err := listNames("leaves", "--installed-on-request")
+	if err != nil {
 		return nil, err
 	}
 
 	// Also get explicitly installed casks
-	for _, name := range listNames("list", "--cask", "-1") {
-		packages = append(packages, Package{Name: name})
+	casks, err := listNames("list", "--cask", "-1")
+	if err != nil {
+		return nil, err
 	}
 
+	var packages []Package
+	for _, name := range append(names, casks...) {
+		packages = append(packages, Package{Name: name})
+	}
 	return packages, nil
 }
 
@@ -171,9 +148,15 @@ func (b *BrewManager) QueryInstalled(pkgs []string) ([]Package, error) {
 
 	// --full-name gives tap formulae their qualified name; brewIndex also matches
 	// the bare form, so a package declared either way is found.
-	names := listNames("list", "--formula", "--full-name")
-	names = append(names, listNames("list", "--cask", "--full-name")...)
-	installed := newBrewIndex(names)
+	names, err := listNames("list", "--formula", "--full-name")
+	if err != nil {
+		return nil, err
+	}
+	casks, err := listNames("list", "--cask", "--full-name")
+	if err != nil {
+		return nil, err
+	}
+	installed := newBrewIndex(append(names, casks...))
 
 	var result []Package
 	var unmatched []string
@@ -190,11 +173,13 @@ func (b *BrewManager) QueryInstalled(pkgs []string) ([]Package, error) {
 	// resolved name against the list keeps `brew list` the authority on what is
 	// installed.
 	if len(unmatched) > 0 {
-		if prefix := brewPrefix(); prefix != "" {
-			for _, name := range unmatched {
-				if canonical := canonicalOptName(prefix, name); installed.has(canonical) {
-					result = append(result, Package{Name: name, InstalledAs: canonical})
-				}
+		prefix, err := brewPrefix()
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range unmatched {
+			if canonical := canonicalOptName(prefix, name); installed.has(canonical) {
+				result = append(result, Package{Name: name, InstalledAs: canonical})
 			}
 		}
 	}
@@ -221,8 +206,19 @@ func (b *BrewManager) Describe(pkgs []string) (Descriptions, error) {
 		return Descriptions{}, nil
 	}
 
-	known := newBrewIndex(append(listNames("formulae"), listNames("casks")...))
-	prefix := brewPrefix()
+	formulae, err := listNames("formulae")
+	if err != nil {
+		return Descriptions{}, err
+	}
+	casks, err := listNames("casks")
+	if err != nil {
+		return Descriptions{}, err
+	}
+	known := newBrewIndex(append(formulae, casks...))
+	prefix, err := brewPrefix()
+	if err != nil {
+		return Descriptions{}, err
+	}
 	query := make([]string, 0, len(pkgs))
 	unknown := make(map[string]bool)
 	// aliases maps the name brew answers under to the name the caller asked about,

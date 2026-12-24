@@ -320,6 +320,7 @@ func promptMissingPackages(cfg *config.Config, profileName string, sourcePaths [
 		fmt.Fprintf(os.Stderr, "\n%s skipping packages: %v\n", color.YellowString("Warning:"), err)
 		return nil
 	}
+	_ = warnUnchecked(results)
 
 	return installMissingPackages(results, cfg, dryRun, autoConfirm, scope)
 }

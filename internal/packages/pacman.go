@@ -3,6 +3,7 @@ package packages
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -26,86 +27,60 @@ func (p *PacmanManager) IsAvailable() bool {
 }
 
 func (p *PacmanManager) ListInstalled() ([]Package, error) {
-	cmd := util.Command("pacman", "-Qen")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	return pacmanList("-Qen")
+}
+
+// pacmanList returns the packages a pacman query lists, one "name version" a line.
+func pacmanList(flags string) ([]Package, error) {
+	out, err := query("pacman", flags)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && out == "" && len(exit.Stderr) == 0 {
+		return nil, nil // pacman fails without a word when nothing matches
+	}
+	if err != nil {
 		return nil, err
 	}
 
 	var packages []Package
-	scanner := bufio.NewScanner(&out)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) >= 1 {
-			pkg := Package{Name: parts[0]}
-			if len(parts) >= 2 {
-				pkg.Version = parts[1]
-			}
-			packages = append(packages, pkg)
+	for line := range strings.Lines(out) {
+		if name, version, _ := strings.Cut(strings.TrimSpace(line), " "); name != "" {
+			packages = append(packages, Package{Name: name, Version: version})
 		}
 	}
-
-	return packages, scanner.Err()
+	return packages, nil
 }
 
+// QueryInstalled looks among all installed packages, wherever they came from: a
+// package can move between the AUR and the official repositories.
 func (p *PacmanManager) QueryInstalled(pkgs []string) ([]Package, error) {
 	if len(pkgs) == 0 {
 		return nil, nil
 	}
 
-	// Bulk query first (fast path)
-	args := append([]string{"-Q"}, pkgs...)
-	cmd := util.Command("pacman", args...)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	_ = cmd.Run()
-
-	found := make(map[string]Package)
-	scanner := bufio.NewScanner(&out)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) >= 1 {
-			pkg := Package{Name: parts[0]}
-			if len(parts) >= 2 {
-				pkg.Version = parts[1]
-			}
-			found[pkg.Name] = pkg
-		}
+	installed, err := pacmanList("-Q")
+	if err != nil {
+		return nil, err
+	}
+	byName := make(map[string]Package, len(installed))
+	for _, pkg := range installed {
+		byName[pkg.Name] = pkg
 	}
 
-	// For packages not found by exact name, re-check individually
-	// (handles virtual/provides packages like "man" -> "man-db")
 	var packages []Package
 	for _, name := range pkgs {
-		if pkg, ok := found[name]; ok {
+		if pkg, ok := byName[name]; ok {
 			packages = append(packages, pkg)
 			continue
 		}
-		cmd := util.Command("pacman", "-Q", name)
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		if err := cmd.Run(); err != nil {
+		// Asked by name, pacman also finds the package that provides it, such as
+		// man-db for man.
+		out, err := util.Command("pacman", "-Q", name).Output()
+		if err != nil {
 			continue
 		}
-		line := strings.TrimSpace(out.String())
-		if line == "" {
-			continue
+		if provider, version, _ := strings.Cut(strings.TrimSpace(string(out)), " "); provider != "" {
+			packages = append(packages, Package{Name: name, InstalledAs: provider, Version: version})
 		}
-		parts := strings.Fields(line)
-		pkg := Package{Name: name, InstalledAs: parts[0]}
-		if len(parts) >= 2 {
-			pkg.Version = parts[1]
-		}
-		packages = append(packages, pkg)
 	}
 	return packages, nil
 }
