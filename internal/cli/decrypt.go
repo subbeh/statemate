@@ -55,10 +55,7 @@ func runDecrypt(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no age identity configured in mate.yaml")
 	}
 
-	enc, err := encrypt.NewAgeEncryptor(cfg.Age.Identity, cfg.Age.IdentityCommand, nil)
-	if err != nil {
-		return fmt.Errorf("setting up decryption: %w", err)
-	}
+	enc := env.Enc
 
 	srcPattern := args[0]
 	entry, err := env.Resolve(srcPattern)

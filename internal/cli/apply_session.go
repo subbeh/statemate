@@ -65,11 +65,6 @@ func applyWith(cmd *cobra.Command, args []string, opts applyOptions) error {
 	if err != nil {
 		return err
 	}
-	// apply deploys #enc files and fetches secrets, so an identity that fails to
-	// load stops it up front rather than at the first file that needs it.
-	if err := env.CheckDecrypt(); err != nil {
-		return fmt.Errorf("setting up encryption: %w", err)
-	}
 	scope, err := scopeFrom(cmd, args)
 	if err != nil {
 		return err
@@ -133,7 +128,30 @@ func (s *applySession) prepare() error {
 	s.applier.OnWritten = func(e *source.Entry) error {
 		return s.noteChange(hookChanges([]*source.Entry{e}, s.allSources)[0])
 	}
-	return nil
+	return s.checkHookSecrets()
+}
+
+// checkHookSecrets loads the age identity when a hook is going to read a secret.
+// Hooks render after the files are written, too late to find that it fails.
+func (s *applySession) checkHookSecrets() error {
+	var entries []*source.Entry
+	for _, c := range s.pending.Changes {
+		entries = append(entries, c.Entry)
+	}
+	triggered, err := s.triggered(hookChanges(entries, s.allSources))
+	if err != nil || s.noScripts || !slices.ContainsFunc(triggered, (*hooks.Triggered).ReadsSecrets) {
+		return err
+	}
+	return s.env.Enc.LoadIdentity()
+}
+
+// triggered are the hooks that changes trigger and those an earlier run left pending.
+func (s *applySession) triggered(changes []hooks.Change) ([]*hooks.Triggered, error) {
+	pending, err := s.db.PendingHooks()
+	if err != nil {
+		return nil, fmt.Errorf("reading pending hooks: %w", err)
+	}
+	return s.hookSet.WithPending(s.hookSet.Trigger(changes, s.env.Chain), pending, s.env.Chain), nil
 }
 
 // scan reads the sources and returns the changes and orphans in scope. It changes
@@ -382,9 +400,9 @@ func (s *applySession) installPackages() error {
 // runHooks runs the hooks this run triggered and those an earlier one left
 // pending. A hook that fails does not stop the others or the #after scripts.
 func (s *applySession) runHooks() error {
-	pending, err := s.db.PendingHooks()
+	triggered, err := s.triggered(s.changed)
 	if err != nil {
-		return fmt.Errorf("reading pending hooks: %w", err)
+		return err
 	}
 	runner := hooks.NewRunner(s.executor, s.env.TmplCtx, hooks.Options{
 		DryRun:       s.dryRun,
@@ -397,7 +415,6 @@ func (s *applySession) runHooks() error {
 	if s.dryRun {
 		db = nil // a dry run neither records nor clears pending hooks
 	}
-	triggered := s.hookSet.WithPending(s.hookSet.Trigger(s.changed, s.env.Chain), pending, s.env.Chain)
 	res, err := runTriggeredHooks(runner, triggered, db, s.list || s.dryRun)
 	s.errs = append(s.errs, res.Err())
 	return err

@@ -104,11 +104,14 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		if mgr := env.Secrets; mgr != nil {
 			templateFiles := discoverTemplateFiles(cfg, profileName, sourcePaths)
 			var decryptFn func([]byte) ([]byte, error)
-			if enc != nil && enc.CanDecrypt() {
+			if enc.CanDecrypt() {
 				decryptFn = enc.Decrypt
 			}
 			items := secrets.DiscoverByRendering(templateFiles, tmplCtx, decryptFn)
-			cached := mgr.ListCached()
+			var cached map[string]*secrets.CachedValue
+			if len(items) > 0 {
+				cached = mgr.ListCached()
+			}
 			for _, item := range items {
 				if cached == nil {
 					pendingSecrets++

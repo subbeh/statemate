@@ -2,37 +2,51 @@ package encrypt
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
 	"github.com/subbeh/statemate/internal/util"
 )
 
+// ErrIdentity is why nothing can be decrypted when the configured identity does
+// not load.
+var ErrIdentity = errors.New("the age identity failed to load")
+
 type AgeEncryptor struct {
-	identities []age.Identity
+	// identities loads the identity on first use and keeps the outcome, since
+	// identity_command may prompt. It is nil when no identity is configured.
+	identities func() ([]age.Identity, error)
 	recipients []age.Recipient
 }
 
+// NewAgeEncryptor checks the recipients. The identity is not loaded until
+// something has to be decrypted.
 func NewAgeEncryptor(identitySource string, identityCommand string, recipientStrs []string) (*AgeEncryptor, error) {
 	enc := &AgeEncryptor{}
 
 	if identityCommand != "" {
-		identity, err := loadIdentityFromCommand(identityCommand)
-		if err != nil {
-			return nil, fmt.Errorf("loading identity from command: %w", err)
-		}
-		enc.identities = append(enc.identities, identity)
+		enc.identities = sync.OnceValues(func() ([]age.Identity, error) {
+			identity, err := loadIdentityFromCommand(identityCommand)
+			if err != nil {
+				return nil, fmt.Errorf("%w: loading identity from command: %w", ErrIdentity, err)
+			}
+			return []age.Identity{identity}, nil
+		})
 	} else if identitySource != "" {
-		identities, err := loadIdentity(identitySource)
-		if err != nil {
-			return nil, fmt.Errorf("loading identity: %w", err)
-		}
-		enc.identities = identities
+		enc.identities = sync.OnceValues(func() ([]age.Identity, error) {
+			identities, err := loadIdentity(identitySource)
+			if err != nil {
+				return nil, fmt.Errorf("%w: loading identity: %w", ErrIdentity, err)
+			}
+			return identities, nil
+		})
 	}
 
 	for _, r := range recipientStrs {
@@ -84,8 +98,12 @@ func expandPath(path string) string {
 }
 
 func (e *AgeEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
-	if len(e.identities) == 0 {
+	if !e.CanDecrypt() {
 		return nil, fmt.Errorf("no identities configured for decryption")
+	}
+	identities, err := e.identities()
+	if err != nil {
+		return nil, err
 	}
 
 	var reader io.Reader = bytes.NewReader(ciphertext)
@@ -94,7 +112,7 @@ func (e *AgeEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
 		reader = armor.NewReader(reader)
 	}
 
-	r, err := age.Decrypt(reader, e.identities...)
+	r, err := age.Decrypt(reader, identities...)
 	if err != nil {
 		return nil, fmt.Errorf("decrypting: %w", err)
 	}
@@ -136,8 +154,15 @@ func (e *AgeEncryptor) Encrypt(plaintext []byte) ([]byte, error) {
 // recipients list need not include the local key, and an identity that comes from
 // identity_command has no recipient configured anywhere.
 func (e *AgeEncryptor) EncryptToIdentity(plaintext []byte) ([]byte, error) {
+	if !e.CanDecrypt() {
+		return nil, fmt.Errorf("no identity configured that can be encrypted to")
+	}
+	identities, err := e.identities()
+	if err != nil {
+		return nil, err
+	}
 	var recipients []age.Recipient
-	for _, id := range e.identities {
+	for _, id := range identities {
 		switch id := id.(type) {
 		case *age.X25519Identity:
 			recipients = append(recipients, id.Recipient())
@@ -167,8 +192,19 @@ func (e *AgeEncryptor) EncryptToFile(plaintext []byte, path string) error {
 	return os.WriteFile(path, ciphertext, 0600)
 }
 
+// CanDecrypt reports whether an identity is configured. It may still fail to load.
 func (e *AgeEncryptor) CanDecrypt() bool {
-	return len(e.identities) > 0
+	return e != nil && e.identities != nil
+}
+
+// LoadIdentity loads the identity, if one is configured, to find out that it
+// fails before anything depends on it.
+func (e *AgeEncryptor) LoadIdentity() error {
+	if !e.CanDecrypt() {
+		return nil
+	}
+	_, err := e.identities()
+	return err
 }
 
 func (e *AgeEncryptor) CanEncrypt() bool {

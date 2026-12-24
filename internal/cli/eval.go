@@ -46,10 +46,7 @@ func runEval(cmd *cobra.Command, args []string) error {
 	}
 
 	if isEncrypted(content) {
-		if err := env.CheckDecrypt(); err != nil {
-			return err
-		}
-		if enc != nil && enc.CanDecrypt() {
+		if enc.CanDecrypt() {
 			content, err = enc.Decrypt(content)
 			if err != nil {
 				return fmt.Errorf("decrypting file: %w", err)

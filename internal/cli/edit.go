@@ -11,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
-	"github.com/subbeh/statemate/internal/encrypt"
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/source"
 	"github.com/subbeh/statemate/internal/state"
@@ -90,10 +89,7 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no age recipients configured for encryption")
 	}
 
-	enc, err := encrypt.NewAgeEncryptor(cfg.Age.Identity, cfg.Age.IdentityCommand, cfg.Age.Recipients)
-	if err != nil {
-		return fmt.Errorf("setting up encryption: %w", err)
-	}
+	enc := env.Enc
 
 	// Capture the existing mode so it can be preserved on write-back.
 	info, err := os.Stat(editPath)

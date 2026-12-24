@@ -90,8 +90,8 @@ type hookEnv struct {
 	tmplCtx      *template.Context
 }
 
-func loadHookEnv(cmd *cobra.Command) (*hookEnv, error) {
-	env, err := newEnv(cmd)
+func loadHookEnv(cmd *cobra.Command, opts ...config.LoadOption) (*hookEnv, error) {
+	env, err := newEnv(cmd, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +329,7 @@ func completeHooks(cmd *cobra.Command, args []string, toComplete string) ([]stri
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	env, err := loadHookEnv(cmd)
+	env, err := loadHookEnv(cmd, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}

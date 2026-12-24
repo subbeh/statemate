@@ -68,7 +68,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	}
 
 	if cfg != nil {
-		issues += checkHooks(cmd)
+		issues += checkHooks(cmd, cfg)
 		issues += checkEncrypted(cfg)
 	}
 
@@ -130,8 +130,8 @@ func tag(level string) string {
 
 // checkHooks reports hooks that fail to load, and warns about active hooks
 // whose patterns match none of the managed files -- usually a typo.
-func checkHooks(cmd *cobra.Command) int {
-	env, err := loadHookEnv(cmd)
+func checkHooks(cmd *cobra.Command, cfg *config.Config) int {
+	env, err := loadHookEnv(cmd, config.KeepIdentity(cfg))
 	if err != nil {
 		fmt.Println()
 		fmt.Println(bold("Hooks:"))
@@ -169,7 +169,10 @@ func ageStatus(cfg *config.Config) (level, msg string) {
 	if cfg.Age == nil || (cfg.Age.Identity == "" && cfg.Age.IdentityCommand == "" && len(cfg.Age.Recipients) == 0) {
 		return "OK", "age: not configured (no #enc files or secrets cache)"
 	}
-	enc, err := encrypt.NewAgeEncryptor(cfg.Age.Identity, cfg.Age.IdentityCommand, cfg.Age.Recipients)
+	enc, err := cfg.Encryptor()
+	if err == nil {
+		err = enc.LoadIdentity()
+	}
 	if err != nil {
 		return "ERROR", fmt.Sprintf("age: %v", err)
 	}

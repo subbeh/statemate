@@ -38,7 +38,9 @@ mate completion fish | source
 Completion is context-aware: `mate apply`, `diff` and `status` complete the
 files with pending changes and the directories holding them, `mate clean`
 completes orphans, `mate scripts run` and `mate hooks run` complete script and
-hook names, and `--source` / `--profile` complete from your configuration.
+hook names, and `--source` / `--profile` complete from your configuration. With an
+[`identity_command`](configuration.md#age), encrypted files are always offered,
+pending or not, since comparing them would run it.
 
 ### Reload every open shell after a change
 

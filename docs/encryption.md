@@ -68,6 +68,11 @@ age:
 The command must print only the `AGE-SECRET-KEY-1…` line. `cat`-ing the file
 `age-keygen` wrote does not work, because that file also contains comment lines.
 
+It runs only when there is something to decrypt, such as an `#enc` file or the
+secrets cache, and once per command. Only `mate init` can run it more often, as it
+reads the configuration again after each step. Shell completion never runs it, so
+Tab does not open a password prompt.
+
 To use a different key for one run, or on a machine whose config names none, set
 `STATEMATE_KEY_FILE` to its path. It overrides `identity` and `identity_command`:
 

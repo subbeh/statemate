@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/subbeh/statemate/internal/encrypt"
 	"github.com/subbeh/statemate/internal/util"
 	"gopkg.in/yaml.v3"
 )
@@ -293,7 +292,7 @@ func LoadDirConfigRaw(dir string, render TemplateRenderer) (*DirConfig, error) {
 	// ponytail: no age identity here, so an #enc source include fails; pass the encryptor in if that's needed.
 	src := &Config{sourceDir: dir}
 	for _, f := range cfg.Include {
-		inc, err := src.loadInclude(f, nil)
+		inc, err := src.loadInclude(f)
 		if err != nil {
 			return nil, fmt.Errorf("loading include %s: %w", f, err)
 		}
@@ -348,18 +347,9 @@ func (c *Config) setDefaults() error {
 }
 
 func (c *Config) loadIncludes() error {
-	var dec *encrypt.AgeEncryptor
-	if c.Age != nil && (c.Age.Identity != "" || c.Age.IdentityCommand != "") {
-		var err error
-		dec, err = encrypt.NewAgeEncryptor(c.Age.Identity, c.Age.IdentityCommand, nil)
-		if err != nil {
-			dec = nil
-		}
-	}
-
 	// Load top-level includes
 	for _, f := range c.Include {
-		partial, err := c.loadInclude(f, dec)
+		partial, err := c.loadInclude(f)
 		if c.Skips(f, err) {
 			continue
 		}
@@ -377,7 +367,7 @@ func (c *Config) loadIncludes() error {
 			continue
 		}
 		for _, f := range profile.Include {
-			partial, err := c.loadInclude(f, dec)
+			partial, err := c.loadInclude(f)
 			if c.Skips(f, err) {
 				continue
 			}
@@ -393,7 +383,7 @@ func (c *Config) loadIncludes() error {
 	return nil
 }
 
-func (c *Config) loadInclude(f string, dec *encrypt.AgeEncryptor) (*includeFile, error) {
+func (c *Config) loadInclude(f string) (*includeFile, error) {
 	path := c.resolveRelPath(f)
 	plainPath, isEncrypted := util.TrimEncryptedSuffix(path)
 
@@ -414,7 +404,11 @@ func (c *Config) loadInclude(f string, dec *encrypt.AgeEncryptor) (*includeFile,
 	}
 
 	if isEncrypted {
-		if dec == nil || !dec.CanDecrypt() {
+		dec, err := c.Encryptor()
+		if err != nil {
+			return nil, err
+		}
+		if !dec.CanDecrypt() {
 			return nil, fmt.Errorf("file is %w", ErrNoIdentity)
 		}
 		data, err = dec.Decrypt(data)

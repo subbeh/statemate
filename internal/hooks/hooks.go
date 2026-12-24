@@ -189,6 +189,11 @@ type Triggered struct {
 	Files []string
 }
 
+// ReadsSecrets reports whether a run step calls bitwarden.
+func (t *Triggered) ReadsSecrets() bool {
+	return slices.ContainsFunc(t.steps, func(s step) bool { return strings.Contains(s.run, "bitwarden") })
+}
+
 // Trigger returns the enabled, profile-active hooks that the changes trigger, in
 // name order, each with its sorted matching files.
 func (s Set) Trigger(changes []Change, profileChain []string) []*Triggered {

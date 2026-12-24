@@ -12,7 +12,6 @@ import (
 	"github.com/manifoldco/promptui"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
-	"github.com/subbeh/statemate/internal/encrypt"
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/source"
@@ -301,7 +300,7 @@ func addFileToSource(targetPath string, info os.FileInfo, sourceDir string, cfg 
 			return fmt.Errorf("encryption requested but no age recipients configured")
 		}
 
-		enc, err := encrypt.NewAgeEncryptor("", "", cfg.Age.Recipients)
+		enc, err := cfg.Encryptor()
 		if err != nil {
 			return fmt.Errorf("creating encryptor: %w", err)
 		}

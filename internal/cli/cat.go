@@ -6,7 +6,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
-	"github.com/subbeh/statemate/internal/encrypt"
 )
 
 var catCmd = &cobra.Command{
@@ -51,7 +50,7 @@ func runCat(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("file is encrypted but no age config found")
 	}
 
-	enc, err := encrypt.NewAgeEncryptor(cfg.Age.Identity, cfg.Age.IdentityCommand, cfg.Age.Recipients)
+	enc, err := cfg.Encryptor()
 	if err != nil {
 		return fmt.Errorf("setting up encryption: %w", err)
 	}

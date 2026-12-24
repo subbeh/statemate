@@ -10,7 +10,6 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
-	"github.com/subbeh/statemate/internal/encrypt"
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
@@ -231,12 +230,9 @@ func setupSecrets(cmd *cobra.Command) (*secrets.Manager, []secrets.FetchItem, er
 	sources := profile.ResolveSources(cfg, profileName)
 	sourcePaths := cfg.ResolveSourcePaths(sources)
 
-	var enc *encrypt.AgeEncryptor
-	if cfg.Age != nil {
-		enc, err = encrypt.NewAgeEncryptor(cfg.Age.Identity, cfg.Age.IdentityCommand, cfg.Age.Recipients)
-		if err != nil {
-			return nil, nil, fmt.Errorf("setting up encryption: %w", err)
-		}
+	enc, err := cfg.Encryptor()
+	if err != nil {
+		return nil, nil, fmt.Errorf("setting up encryption: %w", err)
 	}
 
 	mgr, err := secrets.NewManager(enc, cfg.SecretsCache)
@@ -249,7 +245,7 @@ func setupSecrets(cmd *cobra.Command) (*secrets.Manager, []secrets.FetchItem, er
 
 	var decryptFn func([]byte) ([]byte, error)
 	var ctxOpts []template.ContextOption
-	if enc != nil && enc.CanDecrypt() {
+	if enc.CanDecrypt() {
 		decryptFn = enc.Decrypt
 		ctxOpts = append(ctxOpts, template.WithDecrypt(enc.Decrypt))
 	}
@@ -260,6 +256,12 @@ func setupSecrets(cmd *cobra.Command) (*secrets.Manager, []secrets.FetchItem, er
 	}
 
 	items := secrets.DiscoverByRendering(templateFiles, tmplCtx, decryptFn)
+	if len(items) > 0 {
+		// Otherwise the cache reads as empty, and every secret as missing.
+		if err := enc.LoadIdentity(); err != nil {
+			return nil, nil, fmt.Errorf("reading the secrets cache: %w", err)
+		}
+	}
 
 	return mgr, items, nil
 }

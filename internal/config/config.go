@@ -1,6 +1,10 @@
 package config
 
-import "path/filepath"
+import (
+	"path/filepath"
+
+	"github.com/subbeh/statemate/internal/encrypt"
+)
 
 type Config struct {
 	SourceDirPath string              `yaml:"source_dir" toml:"source_dir"`
@@ -27,6 +31,25 @@ type Config struct {
 	sourceDir string
 	// skipEncrypted is told of each file left out for want of an age identity.
 	skipEncrypted func(path string)
+	// enc is what Encryptor returns once it has been asked for.
+	enc *encrypt.AgeEncryptor
+	// noIdentityCommand keeps Encryptor from using identity_command.
+	noIdentityCommand bool
+}
+
+// Encryptor returns the encryptor for the age block, or nil without one. It is
+// the same one every time, so that the identity is loaded at most once.
+func (c *Config) Encryptor() (*encrypt.AgeEncryptor, error) {
+	if c.enc != nil || c.Age == nil {
+		return c.enc, nil
+	}
+	identity, command := c.Age.Identity, c.Age.IdentityCommand
+	if c.noIdentityCommand && command != "" {
+		identity, command = "", ""
+	}
+	var err error
+	c.enc, err = encrypt.NewAgeEncryptor(identity, command, c.Age.Recipients)
+	return c.enc, err
 }
 
 func (c *Config) ApplyOverrides(override *Config) {

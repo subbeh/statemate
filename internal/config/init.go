@@ -6,6 +6,8 @@ import (
 	"os"
 	"slices"
 	"strconv"
+
+	"github.com/subbeh/statemate/internal/encrypt"
 )
 
 // InitConfig is what 'mate init' sets up on a new machine before the first apply.
@@ -82,9 +84,24 @@ func SkipEncrypted(note func(path string)) LoadOption {
 	return func(c *Config) { c.skipEncrypted = note }
 }
 
+// WithoutIdentityCommand never runs identity_command, which could prompt, and
+// leaves out the files it would have decrypted. It is for shell completion.
+func WithoutIdentityCommand() LoadOption {
+	return func(c *Config) {
+		c.noIdentityCommand = true
+		c.skipEncrypted = func(string) {}
+	}
+}
+
+// KeepIdentity uses the identity of prev, a config loaded earlier in this run,
+// instead of loading it a second time.
+func KeepIdentity(prev *Config) LoadOption {
+	return func(c *Config) { c.enc, _ = prev.Encryptor() }
+}
+
 // Skips reports whether err, from reading path, is one SkipEncrypted ignores.
 func (c *Config) Skips(path string, err error) bool {
-	if c.skipEncrypted == nil || !errors.Is(err, ErrNoIdentity) {
+	if c.skipEncrypted == nil || !errors.Is(err, ErrNoIdentity) && !errors.Is(err, encrypt.ErrIdentity) {
 		return false
 	}
 	c.skipEncrypted(path)

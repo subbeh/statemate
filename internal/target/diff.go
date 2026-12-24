@@ -52,6 +52,8 @@ type ComputeOpts struct {
 	TmplCtx *template.Context
 	Enc     *encrypt.AgeEncryptor
 	Sudo    bool // prompt for sudo upfront to cache credentials
+	// Unrendered counts an entry that cannot be rendered as changed.
+	Unrendered bool
 }
 
 type ComputeResult struct {
@@ -155,6 +157,10 @@ func classify(entry *source.Entry, db *state.DB, opts *ComputeOpts) (*Change, er
 	renderedHash := sourceHash
 	if !entry.Generated && (entry.Attrs.Encrypted || entry.Attrs.Template) {
 		content, err := render(entry, opts.TmplCtx, opts.Enc)
+		if err != nil && opts.Unrendered {
+			change.Status = StatusModified
+			return change, nil
+		}
 		if err != nil {
 			return nil, err
 		}

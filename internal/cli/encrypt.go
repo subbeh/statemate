@@ -53,10 +53,7 @@ func runEncrypt(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no age recipients configured in mate.yaml")
 	}
 
-	enc, err := encrypt.NewAgeEncryptor("", "", cfg.Age.Recipients)
-	if err != nil {
-		return fmt.Errorf("setting up encryption: %w", err)
-	}
+	enc := env.Enc
 
 	srcPattern := args[0]
 	entry, err := env.Resolve(srcPattern)
