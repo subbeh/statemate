@@ -173,8 +173,10 @@ in [dependabot.yml](.github/dependabot.yml).
 
 1. Move the `[Unreleased]` CHANGELOG entries under the new version, in a pull
    request like any other change.
-2. Once it is merged, tag that commit on `main` and push the tag, which runs the
-   release workflow and publishes the docs site:
+2. Once it is merged, run the macOS tests on `main` with
+   `gh workflow run macos.yaml`. Pull requests are only tested on Linux.
+3. Tag that commit on `main` and push the tag, which runs the release workflow
+   and publishes the docs site:
 
    ```bash
    git checkout main && git pull

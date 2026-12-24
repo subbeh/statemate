@@ -9,9 +9,9 @@ Settings > Branches, rule for `main`.
 
 - [ ] Require a pull request before merging
 - [ ] Require status checks to pass: `test (ubuntu-latest)`, `lint`, `docs`,
-      `changelog`, each with GitHub Actions as the source. `test (macos-latest)`
-      still runs but is not required: hosted macOS runners can queue until the
-      job is cancelled, which would block every merge
+      `changelog`, each with GitHub Actions as the source. The macOS tests are a
+      workflow of their own, on release tags: hosted macOS runners can queue
+      until the job is cancelled
 - [ ] Do not allow bypassing the above settings, so the maintainer's changes go
       through pull requests too
 - [ ] Block force pushes and deletions
