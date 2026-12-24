@@ -6,7 +6,11 @@ Rename a managed file
 
 Rename a managed file in both source and target.
 
-This renames the source file, the target file, and updates tracking.
+This renames every target of the file and then the source file, and updates
+tracking. If a target cannot be renamed, the source keeps its name and the
+command can be run again. A target you edited by hand is renamed as it is, and
+still shows as a conflict. A target that another source file deployed, such as
+the variant for another profile, stays.
 
 &lt;source> names the file by its source, with or without the attributes, or by
 its target. It is a path like any other: absolute, under ~, or relative to the

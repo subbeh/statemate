@@ -11,7 +11,7 @@ import (
 	"github.com/subbeh/statemate/internal/hooks"
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/source"
-	"github.com/subbeh/statemate/internal/state"
+	"github.com/subbeh/statemate/internal/target"
 	"github.com/subbeh/statemate/internal/util"
 )
 
@@ -20,7 +20,11 @@ var renameCmd = &cobra.Command{
 	Short: "Rename a managed file",
 	Long: `Rename a managed file in both source and target.
 
-This renames the source file, the target file, and updates tracking.
+This renames every target of the file and then the source file, and updates
+tracking. If a target cannot be renamed, the source keeps its name and the
+command can be run again. A target you edited by hand is renamed as it is, and
+still shows as a conflict. A target that another source file deployed, such as
+the variant for another profile, stays.
 
 <source> names the file by its source, with or without the attributes, or by
 its target. It is a path like any other: absolute, under ~, or relative to the
@@ -55,109 +59,85 @@ func runRename(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg := env.Config
 
 	newName := args[1]
-	entry, err := env.Resolve(args[0])
+	entries, err := env.ResolveTargets(args[0])
 	if err != nil {
 		return err
 	}
+	// They differ only in their target.
+	entry := entries[0]
 
 	newSourceName, newTargetName, err := renamedNames(filepath.Base(entry.SourcePath), newName)
 	if err != nil {
 		return err
 	}
+	// Changing only the attributes leaves the targets where they are.
+	targetRenamed := newTargetName != entry.Name
 	// The key would no longer match the renamed file, so it would deploy elsewhere.
-	if entry.Pinned && newTargetName != entry.Name {
+	if entry.Pinned && targetRenamed {
 		return fmt.Errorf("%s is named by a targets key in its source's .mate.yaml: rename the key and the file by hand", entry.RelPath)
 	}
 	newSourcePath := filepath.Join(filepath.Dir(entry.SourcePath), newSourceName)
-	newTargetPath := filepath.Join(filepath.Dir(entry.TargetPath), newTargetName)
-	// Changing only the attributes leaves the target where it is.
-	targetRenamed := newTargetPath != entry.TargetPath
+	newTargetPath := func(e *source.Entry) string {
+		if !targetRenamed {
+			return e.TargetPath
+		}
+		return filepath.Join(filepath.Dir(e.TargetPath), newTargetName)
+	}
 
 	if _, err := os.Lstat(newSourcePath); err == nil {
 		return fmt.Errorf("target already exists: %s", newSourcePath)
 	}
-	// Checked before anything moves, so a clash does not leave the source
-	// renamed and the target not.
-	if targetRenamed {
-		if _, err := os.Lstat(newTargetPath); err == nil {
-			return fmt.Errorf("target already exists: %s", util.ShortenPath(newTargetPath))
-		}
-	}
 
-	if err := os.Rename(entry.SourcePath, newSourcePath); err != nil {
-		return fmt.Errorf("renaming file: %w", err)
-	}
-	slog.Info("source", "action", "rename", "path", entry.SourcePath, "to", newSourcePath)
-
-	db, err := plan.OpenState(cfg)
+	db, err := plan.OpenState(env.Config)
 	if err != nil {
 		return fmt.Errorf("opening state database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
 
-	targetMoved := false
-	if _, err := os.Lstat(entry.TargetPath); err == nil && targetRenamed {
-		if err := os.Rename(entry.TargetPath, newTargetPath); err != nil {
-			return fmt.Errorf("renaming target: %w", err)
-		}
-		slog.Info("moved", "target", entry.TargetPath, "to", newTargetPath)
-		targetMoved = true
+	entries, err = ownTargets(entries, db)
+	if err != nil {
+		return err
 	}
-
-	existing, _ := db.GetFile(entry.TargetPath)
-	if existing != nil {
-		if err := db.DeleteFile(entry.TargetPath); err != nil {
-			return fmt.Errorf("updating database: %w", err)
+	// Checked before anything moves. A target that already moved is no clash: an
+	// earlier run may have stopped halfway.
+	for _, e := range entries {
+		to := newTargetPath(e)
+		if targetRenamed && target.Exists(e.TargetPath) && target.Exists(to) {
+			return fmt.Errorf("target already exists: %s", util.ShortenPath(to))
 		}
-
-		// A #link is tracked by its link text, as status compares it.
-		hashFn := state.HashFile
-		if entry.Attrs.Symlink {
-			hashFn = state.HashLink
-		}
-
-		targetHash, err := hashFn(newTargetPath)
-		if err != nil {
-			return fmt.Errorf("hashing new target: %w", err)
-		}
-
-		sourceHash, err := hashFn(newSourcePath)
-		if err != nil {
-			return fmt.Errorf("hashing new source: %w", err)
-		}
-
-		if err := db.SaveFile(&state.FileEntry{
-			SourcePath:  newSourcePath,
-			TargetPath:  newTargetPath,
-			SourceHash:  sourceHash,
-			AppliedHash: targetHash,
-			Mode:        existing.Mode,
-		}); err != nil {
-			return fmt.Errorf("saving new tracking entry: %w", err)
-		}
-	}
-
-	fmt.Println(bold("Renamed:"))
-	fmt.Printf("  source: %s -> %s\n", util.ShortenPath(entry.SourcePath), util.ShortenPath(newSourcePath))
-	if targetRenamed {
-		fmt.Printf("  target: %s -> %s\n", util.ShortenPath(entry.TargetPath), util.ShortenPath(newTargetPath))
-	} else {
-		fmt.Printf("  target: %s (unchanged)\n", util.ShortenPath(entry.TargetPath))
-	}
-
-	if !targetMoved {
-		return nil
 	}
 
 	// The old target is gone and the new one is written; both can trigger
 	// hooks. Only sources of the active profile contribute source hooks.
 	srcDir := hooks.OwningSource(entry.SourcePath, env.SourcePaths)
-	changes := []hooks.Change{
-		{Path: entry.TargetPath, SourceDir: srcDir},
-		{Path: newTargetPath, SourceDir: srcDir},
+	var changes []hooks.Change
+	// The source goes last: when a target cannot be renamed, the command can be
+	// run again.
+	for _, e := range entries {
+		to := newTargetPath(e)
+		if err := target.Move(e.TargetPath, to, newSourcePath, db); err != nil {
+			return fmt.Errorf("renaming target: %w", err)
+		}
+		if targetRenamed && target.Exists(to) {
+			slog.Info("moved", "target", e.TargetPath, "to", to)
+			changes = append(changes, hooks.Change{Path: e.TargetPath, SourceDir: srcDir}, hooks.Change{Path: to, SourceDir: srcDir})
+		}
+	}
+	if err := os.Rename(entry.SourcePath, newSourcePath); err != nil {
+		return fmt.Errorf("renaming file: %w", err)
+	}
+	slog.Info("source", "action", "rename", "path", entry.SourcePath, "to", newSourcePath)
+
+	fmt.Println(bold("Renamed:"))
+	fmt.Printf("  source: %s -> %s\n", util.ShortenPath(entry.SourcePath), util.ShortenPath(newSourcePath))
+	for _, e := range entries {
+		if targetRenamed {
+			fmt.Printf("  target: %s -> %s\n", util.ShortenPath(e.TargetPath), util.ShortenPath(newTargetPath(e)))
+		} else {
+			fmt.Printf("  target: %s (unchanged)\n", util.ShortenPath(e.TargetPath))
+		}
 	}
 	return runRemovalHooks(env, db, changes, false)
 }
