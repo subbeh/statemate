@@ -232,10 +232,11 @@ func TestImport_EncryptedSourceStaysEncrypted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := encrypt.NewAgeEncryptor(identity.String(), "", []string{identity.Recipient().String()})
+	ageEnc, err := encrypt.NewAgeEncryptor(identity.String(), "", []string{identity.Recipient().String()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	enc := &encrypt.Encryptor{Age: ageEnc}
 
 	tmpDir := t.TempDir()
 	sourceDir := filepath.Join(tmpDir, "source", "app")

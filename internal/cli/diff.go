@@ -87,7 +87,7 @@ func runDiff(cmd *cobra.Command, args []string) error {
 }
 
 // writeDiffs writes the diff of each change to w, under a header naming its target.
-func writeDiffs(w io.Writer, changes []*target.Change, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) error {
+func writeDiffs(w io.Writer, changes []*target.Change, tmplCtx *template.Context, enc *encrypt.Encryptor, diffTool string) error {
 	for _, change := range changes {
 		_, _ = fmt.Fprintln(w, bold("=== "+util.ShortenPath(change.Entry.TargetPath)+" ==="))
 		if change.Entry.IsDir {

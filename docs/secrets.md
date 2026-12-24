@@ -2,7 +2,7 @@
 
 Secrets are referenced inline in [templates](templates.md) and fetched from
 Bitwarden, or from [any password manager with a CLI](#other-password-managers),
-into a local age-encrypted cache. There is no secrets section in the config — a
+into a local encrypted cache. There is no secrets section in the config — a
 reference in a template is the declaration.
 
 ```gotemplate
@@ -36,14 +36,16 @@ the next `mate secrets update`.
 The cache lives at `~/.local/state/statemate/secrets.age` (or
 `$XDG_STATE_HOME/statemate/secrets.age`), encrypted to your **local age identity
 only** rather than to the recipients in `mate.yaml`, since it never leaves the
-machine. With no identity configured, statemate refuses to fetch rather than
-write secrets to disk unencrypted. Override the location with:
+machine. With [gpg](encryption.md#using-gpg-instead) it is encrypted to the
+recipients whose secret key is on this machine. With neither configured, statemate
+refuses to fetch rather than write secrets to disk unencrypted. Override the
+location with:
 
 ```yaml
 secrets_cache: "~/.local/state/statemate/secrets.age"
 ```
 
-A cache that cannot be read, as after you changed your age identity, is replaced
+A cache that cannot be read, as after you changed your key, is replaced
 with a warning by the next full `mate apply` or `mate secrets update`.
 
 ## Requirements
@@ -52,8 +54,8 @@ with a warning by the next full `mate apply` or `mate secrets update`.
   logged in with `bw login`. For `rbw`, use [`secret`](#other-password-managers).
 - For `secret`, whatever its command runs.
 - An age identity, `identity` or `identity_command` in
-  [`age:`](configuration.md#age), used to encrypt the cache. See
-  [Encryption](encryption.md) for creating one.
+  [`age:`](configuration.md#age), or [`gpg:`](configuration.md#gpg) recipients,
+  used to encrypt the cache. See [Encryption](encryption.md) for creating a key.
 
 When the Bitwarden vault is locked, statemate unlocks it for you: first with `bw unlock`
 alone (for biometric or PIN unlock), then by asking for your master password,
@@ -228,7 +230,7 @@ Two mechanisms, for different needs:
 - **`bitwarden` and `secret` references** — the value lives in your vault, and only
   a reference is committed. Best for credentials that already belong in a password manager.
 - **[`#enc` files](attributes.md#enc)** — the value is committed as
-  age ciphertext. Best for files that are wholly secret, like a private key, and
+  ciphertext. Best for files that are wholly secret, like a private key, and
   for machines that must apply without vault access.
 
 They compose: an `#enc#tmpl` file is decrypted, then rendered, so it can

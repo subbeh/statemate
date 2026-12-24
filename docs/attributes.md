@@ -17,7 +17,7 @@ attributes, so a file whose real name contains `#` cannot be managed.
 | Attribute | Effect |
 |-----------|--------|
 | [`#tmpl`](#tmpl) | Render as a Go template |
-| [`#enc`](#enc) | Decrypt with age before deploying |
+| [`#enc`](#enc) | Decrypt with age or gpg before deploying |
 | [`#link`](#link) | Recreate a symlink (source must be one) |
 | [`#import`](#import) | Target is authoritative; changes flow back to the source |
 | [`#profile:name`](#profilename) | Only deploy under this profile |
@@ -78,17 +78,18 @@ detected as modified even though the source file itself did not change.
 
 ## `#enc`
 
-Marks the file as age-encrypted in the repository. It is decrypted on apply, so
-the target holds plaintext while the repository holds ciphertext.
+Marks the file as encrypted in the repository, with age or gpg. It is decrypted on
+apply, so the target holds plaintext while the repository holds ciphertext.
 
 ```
 .ssh/id_ed25519#enc#perm:600
 ```
 
 Deploying needs an age identity (`identity` or `identity_command` in
-[`age:`](configuration.md#age)) to decrypt with. Without one, `mate apply` stops
-with an error rather than deploy ciphertext. Encrypting needs only the
-`recipients`. See [Encryption](encryption.md) for setting up a key.
+[`age:`](configuration.md#age)) or a [gpg key](configuration.md#gpg) to decrypt
+with. Without one, `mate apply` stops with an error rather than deploy ciphertext.
+Encrypting needs only the `recipients`. See [Encryption](encryption.md) for setting
+up a key.
 
 Use `mate encrypt` and `mate decrypt` to convert a file in place. They add and
 remove the suffix for you.

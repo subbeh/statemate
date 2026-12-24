@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/subbeh/statemate/internal/encrypt"
 )
 
 func TestInitCommand(t *testing.T) {
@@ -101,6 +103,8 @@ func TestIsEncrypted(t *testing.T) {
 	}{
 		{"armored age file", armored, true},
 		{"header alone", "-----BEGIN AGE ENCRYPTED FILE-----", true},
+		{"armored gpg file", "-----BEGIN PGP MESSAGE-----\n\nhQEMA\n", true},
+		{"gpg public key", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDME\n", false},
 		{"plaintext script", "#!/bin/sh\nexport FOO=bar\n", false},
 		{"empty file", "", false},
 		{"truncated header", "-----BEGIN AGE ENCR", false},
@@ -109,8 +113,8 @@ func TestIsEncrypted(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isEncrypted([]byte(tc.content)); got != tc.want {
-				t.Errorf("isEncrypted() = %v, want %v", got, tc.want)
+			if got := encrypt.IsEncrypted([]byte(tc.content)); got != tc.want {
+				t.Errorf("IsEncrypted() = %v, want %v", got, tc.want)
 			}
 		})
 	}

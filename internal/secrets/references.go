@@ -21,10 +21,10 @@ type References struct {
 	Skipped []error
 
 	ctx tmpl.Context
-	enc *encrypt.AgeEncryptor
+	enc *encrypt.Encryptor
 }
 
-func NewReferences(ctx *tmpl.Context, enc *encrypt.AgeEncryptor) *References {
+func NewReferences(ctx *tmpl.Context, enc *encrypt.Encryptor) *References {
 	r := &References{ctx: *ctx, enc: enc}
 	r.ctx.SecretLookup = r.record
 	return r
@@ -62,7 +62,7 @@ func (r *References) Skip(name string, err error) {
 // AddFile adds the secrets of the template at path, which may be encrypted.
 func (r *References) AddFile(path string) {
 	content, err := os.ReadFile(path)
-	if err == nil && encrypt.IsAgeFile(content) {
+	if err == nil && encrypt.IsEncrypted(content) {
 		content, err = r.enc.Decrypt(content)
 	}
 	if err != nil {

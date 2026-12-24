@@ -139,6 +139,8 @@ encrypted on disk and in the repository:
     textconv = age --decrypt --identity ~/.config/statemate/key.txt
 ```
 
+For files encrypted with gpg, use `textconv = gpg --quiet --decrypt`.
+
 The pattern ends in `*` because `#enc` need not be the last attribute
 (`settings.json#enc#import`). Tools that use git's diff machinery, such as
 lazygit and tig, pick this up too.

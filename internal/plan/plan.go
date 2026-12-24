@@ -26,9 +26,9 @@ type Env struct {
 	Chain []string
 	// SourcePaths are the absolute directories of the profile's sources.
 	SourcePaths []string
-	// Enc is nil without an age block. It loads the identity when something first
+	// Enc is nil without an age or gpg block. It loads the identity when something first
 	// has to be decrypted, so a run without #enc files works without the key.
-	Enc *encrypt.AgeEncryptor
+	Enc *encrypt.Encryptor
 	// Secrets is nil when the cache location cannot be resolved.
 	Secrets *secrets.Manager
 	TmplCtx *template.Context
@@ -79,7 +79,7 @@ func FromConfig(cfg *config.Config, profileName string) (*Env, error) {
 	}
 	var err error
 	if e.Enc, err = cfg.Encryptor(); err != nil {
-		return nil, fmt.Errorf("invalid age config: %w", err)
+		return nil, fmt.Errorf("invalid encryption config: %w", err)
 	}
 	if mgr, err := secrets.NewManager(e.Enc, cfg.SecretsCache); err == nil {
 		e.Secrets = mgr
@@ -123,7 +123,7 @@ func (e *Env) newTemplateContext() error {
 
 func (e *Env) lookupSecret(provider, item, typ, field string) (string, error) {
 	v, err := e.Secrets.Get(secrets.CacheKey{Provider: provider, Item: item, Type: typ, Field: field})
-	if errors.Is(err, secrets.ErrNoIdentity) && e.Config.Skips("the secrets cache", config.ErrNoIdentity) {
+	if (errors.Is(err, secrets.ErrNoIdentity) || errors.Is(err, encrypt.ErrNoGPGKey)) && e.Config.Skips("the secrets cache", config.ErrNoIdentity) {
 		return "", nil
 	}
 	return v, err

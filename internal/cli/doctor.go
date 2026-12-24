@@ -20,8 +20,8 @@ var doctorCmd = &cobra.Command{
 	Short: "Check configuration and dependencies",
 	Long: `Check that the configuration loads and validates, that every source directory
 exists, that every active hook matches some managed file, that every #enc
-file in any source really is age-encrypted, that the age identity and
-recipients work, and which package managers are available.
+file in any source really is encrypted, that the age and gpg keys work, and
+which package managers are available.
 
 Exits 1 if any check reports an error. Run it first when something behaves
 unexpectedly.`,
@@ -76,10 +76,19 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	fmt.Println(bold("Dependencies:"))
 
 	if cfg != nil {
-		level, msg := ageStatus(cfg)
-		fmt.Println(tag(level), msg)
-		if level == "ERROR" {
-			issues++
+		var checks []func(*config.Config) (level, msg string)
+		if cfg.Age != nil || cfg.GPG == nil {
+			checks = append(checks, ageStatus)
+		}
+		if cfg.GPG != nil {
+			checks = append(checks, gpgStatus)
+		}
+		for _, check := range checks {
+			level, msg := check(cfg)
+			fmt.Println(tag(level), msg)
+			if level == "ERROR" {
+				issues++
+			}
 		}
 	}
 
@@ -162,6 +171,22 @@ func checkHooks(cmd *cobra.Command, cfg *config.Config) int {
 	return 0
 }
 
+// gpgStatus reports whether gpg can encrypt and has a secret key. It decrypts
+// nothing, so it asks for no PIN.
+func gpgStatus(cfg *config.Config) (level, msg string) {
+	enc, err := cfg.Encryptor()
+	if err == nil {
+		_, err = enc.Encrypt(nil)
+	}
+	if err != nil {
+		return "ERROR", fmt.Sprintf("gpg: files cannot be encrypted: %v", err)
+	}
+	if _, err := enc.GPG.SecretKeys(); err != nil {
+		return "WARN", fmt.Sprintf("gpg: %v (#enc files encrypted with gpg cannot be deployed)", err)
+	}
+	return "OK", "gpg: recipients and secret key"
+}
+
 // ageStatus reports whether encryption works with the configured keys. age is
 // built into mate, so the age binary being installed or not says nothing; what
 // matters is whether the identity loads and both halves are present.
@@ -171,24 +196,26 @@ func ageStatus(cfg *config.Config) (level, msg string) {
 	}
 	enc, err := cfg.Encryptor()
 	if err == nil {
-		err = enc.LoadIdentity()
+		err = enc.Age.LoadIdentity()
 	}
 	if err != nil {
 		return "ERROR", fmt.Sprintf("age: %v", err)
 	}
 	switch {
-	case !enc.CanDecrypt():
+	case !enc.Age.CanDecrypt():
 		return "WARN", "age: recipients but no identity (#enc files cannot be deployed, secrets cannot be fetched)"
-	case !enc.CanEncrypt():
+	case !enc.Age.CanEncrypt() && cfg.GPG != nil:
+		return "OK", "age: identity only, to decrypt with"
+	case !enc.Age.CanEncrypt():
 		return "WARN", "age: identity but no recipients (files cannot be encrypted)"
 	}
 	return "OK", "age: identity and recipients"
 }
 
-// checkEncrypted reports #enc files whose content is not age-encrypted,
+// checkEncrypted reports #enc files whose content is not encrypted,
 // meaning the plaintext is committed. It covers every source of every profile,
 // since a plaintext secret is committed no matter which machine it is for, and it
-// needs no identity: the age header is enough.
+// needs no identity: the age or gpg header is enough.
 func checkEncrypted(cfg *config.Config) int {
 	scanner := source.NewScannerWithIgnore(cfg.TargetBase, cfg.SourceDir(), nil, cfg.Ignore)
 	tree, err := scanner.Scan(cfg.ResolveSourcePaths(profile.AllSources(cfg)))
@@ -206,7 +233,7 @@ func checkEncrypted(cfg *config.Config) int {
 			continue
 		}
 		checked++
-		if data, err := os.ReadFile(e.SourcePath); err != nil || !encrypt.IsAgeFile(data) {
+		if data, err := os.ReadFile(e.SourcePath); err != nil || !encrypt.IsEncrypted(data) {
 			plain = append(plain, e.SourcePath)
 		}
 	}

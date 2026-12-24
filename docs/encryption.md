@@ -2,7 +2,7 @@
 
 A dotfiles repository is usually public, or at least pushed somewhere you do not
 fully control. statemate keeps secrets out of it in two ways, and both rest on
-one [age](https://age-encryption.org) key:
+one [age](https://age-encryption.org) key, or a [gpg key](#using-gpg-instead):
 
 | | [`#enc` files](attributes.md#enc) | [Bitwarden references](secrets.md) |
 |---|---|---|
@@ -178,6 +178,42 @@ Keep the old key somewhere safe to read old commits. Changing keys does not prot
 what is already in git history: anyone with the old key can still decrypt it, so if
 that key leaked, change the secrets themselves too.
 
+### Using gpg instead
+
+An existing gpg key works too, including one on a YubiKey or another smartcard.
+List its full fingerprint, as `gpg --list-keys` prints it:
+
+```yaml
+# mate.yaml
+gpg:
+  recipients:
+    - 0123456789ABCDEF0123456789ABCDEF01234567
+```
+
+That replaces steps 1 to 3. statemate runs `gpg`, which finds the secret key itself
+and asks for the passphrase or PIN through gpg-agent. On another machine, import the
+public key first, and for a card run `gpg --card-status` once with it plugged in.
+
+- **PIN prompts in the terminal** need `export GPG_TTY=$(tty)` in your shell's
+  startup file, as for any use of gpg.
+- **Touch.** `mate apply`, `status` and `diff` decrypt each `#enc` file they look at.
+  If your YubiKey asks for a touch each time, `ykman openpgp keys set-touch dec cached`
+  makes one touch last 15 seconds. Don't run `mate status` in the background, as in a
+  [status bar](tips.md#status-in-your-status-bar): each refresh can ask for the PIN or a touch.
+- **Backup.** A key that exists only on a card is lost with the card. Keep a copy, or
+  list a second recipient.
+
+age and gpg files can sit side by side, as each is decrypted with the one that
+encrypted it. When both have recipients, say which one encrypts:
+
+```yaml
+encrypt_with: gpg
+```
+
+It applies whenever statemate writes an `#enc` file, so `mate edit` on an age file
+saves it with gpg. The secrets cache uses the age identity if there is one, unless
+`encrypt_with` is `gpg`.
+
 ## 5. Secrets from Bitwarden
 
 For values that already live in your vault, reference them from a
@@ -201,8 +237,8 @@ mate secrets update
 ```
 
 `mate secrets update` finds every reference, asks for your master password if the
-vault is locked, and stores the values in a local cache encrypted with your age
-identity. From then on `mate apply`, `status` and `diff` read the cache and never
+vault is locked, and stores the values in a local cache encrypted with your own
+key. From then on `mate apply`, `status` and `diff` read the cache and never
 touch the vault, and `mate apply` fetches only references it has not seen before.
 See [Secrets](secrets.md) for the reference syntax and the cache.
 
@@ -244,5 +280,8 @@ the YAML block scalar. See [`generate`](configuration.md#generate).
 | `mate secrets update`, and the secrets cache in general | `identity` or `identity_command`, plus `bw` |
 | Importing into an `#enc` source ([`#import`](attributes.md#import)) | `recipients` |
 
-Without the identity, statemate stops with an error instead of deploying
+With gpg, `gpg.recipients` stands in for the identity and the recipients, as long as
+the secret key is in the gpg keyring.
+
+Without the key, statemate stops with an error instead of deploying
 ciphertext or writing the secrets cache unencrypted.

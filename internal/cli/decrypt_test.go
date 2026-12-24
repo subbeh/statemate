@@ -9,7 +9,7 @@ import (
 	"github.com/subbeh/statemate/internal/encrypt"
 )
 
-func testEncryptor(t *testing.T) *encrypt.AgeEncryptor {
+func testEncryptor(t *testing.T) *encrypt.Encryptor {
 	t.Helper()
 	identity, err := age.GenerateX25519Identity()
 	if err != nil {
@@ -19,7 +19,7 @@ func testEncryptor(t *testing.T) *encrypt.AgeEncryptor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return enc
+	return &encrypt.Encryptor{Age: enc}
 }
 
 // #enc need not be the last attribute. Trimming it only as a suffix left

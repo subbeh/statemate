@@ -3,12 +3,30 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 )
+
+// gpgFingerprint leaves out names and short key IDs, which anyone can make a key for.
+var gpgFingerprint = regexp.MustCompile(`^[0-9A-Fa-f]{40}([0-9A-Fa-f]{24})?$`)
 
 func (c *Config) Validate() error {
 	for _, source := range c.AbsoluteSources() {
 		if _, err := os.Stat(source); os.IsNotExist(err) {
 			return fmt.Errorf("source directory does not exist: %s", source)
+		}
+	}
+
+	if w := c.EncryptWith; w != "" && w != "age" && w != "gpg" {
+		return fmt.Errorf("encrypt_with is %q: it must be age or gpg", w)
+	}
+	if c.GPG != nil {
+		if len(c.GPG.Recipients) == 0 {
+			return fmt.Errorf("gpg has no recipients")
+		}
+		for _, r := range c.GPG.Recipients {
+			if !gpgFingerprint.MatchString(r) {
+				return fmt.Errorf("gpg recipient %q is not a full fingerprint (see 'gpg --list-keys')", r)
+			}
 		}
 	}
 

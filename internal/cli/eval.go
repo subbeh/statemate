@@ -1,11 +1,11 @@
 package cli
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/subbeh/statemate/internal/encrypt"
 	"github.com/subbeh/statemate/internal/template"
 )
 
@@ -16,7 +16,7 @@ var evalCmd = &cobra.Command{
 
 Useful for debugging a template, or previewing what apply would deploy. Any
 file is rendered, whether or not it is marked #tmpl. An encrypted file is
-decrypted first, which needs the age identity.
+decrypted first, which needs its age or gpg key.
 
 The path is used as given: absolute, starting with ~, or relative to the
 current directory. Use --profile to render it as another profile would.`,
@@ -45,7 +45,7 @@ func runEval(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("reading file: %w", err)
 	}
 
-	if isEncrypted(content) {
+	if encrypt.IsEncrypted(content) {
 		if enc.CanDecrypt() {
 			content, err = enc.Decrypt(content)
 			if err != nil {
@@ -61,14 +61,4 @@ func runEval(cmd *cobra.Command, args []string) error {
 
 	_, _ = os.Stdout.Write(rendered)
 	return nil
-}
-
-// isEncrypted reports whether content is an age file in armored form, which is what
-// mate encrypt writes.
-//
-// The comparison has to be a prefix test: comparing a fixed-length slice of the
-// content against a shorter string never matched, so mate cat printed ciphertext and
-// mate eval tried to render it as a template.
-func isEncrypted(content []byte) bool {
-	return bytes.HasPrefix(content, []byte("-----BEGIN AGE ENCRYPTED FILE-----"))
 }

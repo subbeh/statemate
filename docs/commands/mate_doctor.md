@@ -6,8 +6,8 @@ Check configuration and dependencies
 
 Check that the configuration loads and validates, that every source directory
 exists, that every active hook matches some managed file, that every #enc
-file in any source really is age-encrypted, that the age identity and
-recipients work, and which package managers are available.
+file in any source really is encrypted, that the age and gpg keys work, and
+which package managers are available.
 
 Exits 1 if any check reports an error. Run it first when something behaves
 unexpectedly.

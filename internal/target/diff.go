@@ -50,7 +50,7 @@ func permMismatch(entry *source.Entry, info os.FileInfo) bool {
 
 type ComputeOpts struct {
 	TmplCtx *template.Context
-	Enc     *encrypt.AgeEncryptor
+	Enc     *encrypt.Encryptor
 	Sudo    bool // prompt for sudo upfront to cache credentials
 	// Unrendered counts an entry that cannot be rendered as changed.
 	Unrendered bool
@@ -330,7 +330,7 @@ func computeSymlinkChange(entry *source.Entry, db *state.DB) (*Change, error) {
 // what apply would write the new one. An #import change runs the other way, since
 // the target is what will be written into the source. Without a tool it runs
 // diff -u and colors the result; a tool's output is returned as is.
-func Diff(change *Change, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, tool string) (string, error) {
+func Diff(change *Change, tmplCtx *template.Context, enc *encrypt.Encryptor, tool string) (string, error) {
 	entry := change.Entry
 	if entry.Attrs.Symlink {
 		// What changes is the link text; diffing what it points at would fail
@@ -453,13 +453,13 @@ func colorizeDiff(diff string) string {
 }
 
 func errNoIdentity(entry *source.Entry) error {
-	return fmt.Errorf("%s is #enc but no age identity is configured", entry.SourcePath)
+	return fmt.Errorf("%s is #enc but no age identity is configured, nor gpg", entry.SourcePath)
 }
 
 // render returns the bytes an entry deploys to its target: generated content as
 // is, and a source file decrypted when #enc and rendered when #tmpl. Apply writes
 // them, classify hashes them and Diff compares them, so the three agree.
-func render(entry *source.Entry, tmplCtx *template.Context, enc *encrypt.AgeEncryptor) ([]byte, error) {
+func render(entry *source.Entry, tmplCtx *template.Context, enc *encrypt.Encryptor) ([]byte, error) {
 	if entry.Generated {
 		return []byte(entry.GeneratedContent), nil
 	}

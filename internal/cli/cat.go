@@ -5,15 +5,16 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/subbeh/statemate/internal/encrypt"
 )
 
 var catCmd = &cobra.Command{
 	Use:   "cat <file>",
 	Short: "Print a file, decrypting it if needed",
-	Long: `Print a file, decrypting it first if it is age-encrypted.
+	Long: `Print a file, decrypting it first if it is encrypted.
 
-Works like cat, but an age-encrypted file is decrypted with the configured
-identity. The path is used as given: absolute, starting with ~, or relative to
+Works like cat, but a file encrypted with age or gpg is decrypted with the
+configured key. The path is used as given: absolute, starting with ~, or relative to
 the current directory.`,
 	Example: `  mate cat ssh/.ssh/config#enc
   mate cat ~/.config/app/config.yaml`,
@@ -34,7 +35,7 @@ func runCat(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("reading file: %w", err)
 	}
 
-	if !isEncrypted(content) {
+	if !encrypt.IsEncrypted(content) {
 		_, _ = os.Stdout.Write(content)
 		return nil
 	}
@@ -42,10 +43,6 @@ func runCat(cmd *cobra.Command, args []string) error {
 	cfg, _, err := loadConfig(cmd)
 	if err != nil {
 		return err
-	}
-
-	if cfg.Age == nil {
-		return fmt.Errorf("file is encrypted but no age config found")
 	}
 
 	enc, err := cfg.Encryptor()

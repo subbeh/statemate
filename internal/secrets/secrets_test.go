@@ -14,6 +14,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/subbeh/statemate/internal/encrypt"
+	"github.com/subbeh/statemate/internal/encrypt/gpgtest"
 )
 
 const testSecret = "hunter2-very-secret"
@@ -42,7 +43,7 @@ func (f *fakeProvider) Fetch(items []FetchItem) (map[string]string, error) {
 	return out, err
 }
 
-func newTestManager(t *testing.T, enc *encrypt.AgeEncryptor, cachePath string) (*Manager, *fakeProvider) {
+func newTestManager(t *testing.T, enc *encrypt.Encryptor, cachePath string) (*Manager, *fakeProvider) {
 	t.Helper()
 	m, err := NewManager(enc, cachePath)
 	if err != nil {
@@ -55,7 +56,7 @@ func newTestManager(t *testing.T, enc *encrypt.AgeEncryptor, cachePath string) (
 
 // identityCommandEncryptor configures the identity the way an `identity_command`
 // (a password manager, a keychain lookup) does, with no `identity` set at all.
-func identityCommandEncryptor(t *testing.T) *encrypt.AgeEncryptor {
+func identityCommandEncryptor(t *testing.T) *encrypt.Encryptor {
 	t.Helper()
 	id, err := age.GenerateX25519Identity()
 	if err != nil {
@@ -65,7 +66,7 @@ func identityCommandEncryptor(t *testing.T) *encrypt.AgeEncryptor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return enc
+	return &encrypt.Encryptor{Age: enc}
 }
 
 func assertNoSecret(t *testing.T, what, s string) {
@@ -107,9 +108,9 @@ func TestFetch_RefusesWithoutIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, enc := range map[string]*encrypt.AgeEncryptor{
+	for name, enc := range map[string]*encrypt.Encryptor{
 		"no age block":    nil,
-		"no identity set": recipientOnly,
+		"no identity set": &encrypt.Encryptor{Age: recipientOnly},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cachePath := filepath.Join(t.TempDir(), "secrets.age")
@@ -278,5 +279,34 @@ func TestUnreadableCache(t *testing.T) {
 	}
 	if missing, err := m.Missing(items); err != nil || len(missing) != 0 {
 		t.Errorf("missing = %v, %v after the fetch", missing, err)
+	}
+}
+
+// With gpg alone the cache works without an age identity. A cancelled PIN prompt
+// does not make it unreadable, or the next fetch would replace it.
+func TestCache_GPG(t *testing.T) {
+	gpgtest.Keyring(t)
+	items := []FetchItem{{Key: testKey}}
+
+	enc := &encrypt.Encryptor{GPG: encrypt.NewGPG([]string{gpgtest.NewKey(t, "open", "")})}
+	cachePath := filepath.Join(t.TempDir(), "secrets.age")
+	m, _ := newTestManager(t, enc, cachePath)
+	if _, err := m.Fetch(items); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = newTestManager(t, enc, cachePath)
+	if got, err := m.Get(testKey); err != nil || got != testSecret {
+		t.Errorf("Get = %q, %v", got, err)
+	}
+
+	enc = &encrypt.Encryptor{GPG: encrypt.NewGPG([]string{gpgtest.NewKey(t, "locked", "passphrase")})}
+	cachePath = filepath.Join(t.TempDir(), "secrets.age")
+	m, _ = newTestManager(t, enc, cachePath)
+	if _, err := m.Fetch(items); err != nil {
+		t.Fatal(err)
+	}
+	m, fp := newTestManager(t, enc, cachePath)
+	if _, err := m.Fetch(items); !errors.Is(err, encrypt.ErrGPG) || errors.Is(err, ErrUnreadableCache) || fp.calls != 0 {
+		t.Errorf("err = %v after %d provider calls, want ErrGPG before any", err, fp.calls)
 	}
 }

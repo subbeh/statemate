@@ -8,7 +8,7 @@ Render a file as a template and print the result.
 
 Useful for debugging a template, or previewing what apply would deploy. Any
 file is rendered, whether or not it is marked #tmpl. An encrypted file is
-decrypted first, which needs the age identity.
+decrypted first, which needs its age or gpg key.
 
 The path is used as given: absolute, starting with ~, or relative to the
 current directory. Use --profile to render it as another profile would.

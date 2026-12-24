@@ -24,7 +24,7 @@ See the [comparison](docs/comparison.md) with chezmoi, yadm, GNU Stow and dotbot
 - **Sources** — organize configs by app, deployed relative to home
 - **Profiles** — machine-specific configs with auto-detection
 - **Templates** — Go templates with the sprig function library
-- **Encryption** — age encryption for sensitive files
+- **Encryption** — age or gpg encryption for sensitive files
 - **Secrets** — references to Bitwarden or any password manager with a CLI, resolved from an encrypted cache
 - **Packages** — declarative package management (brew, pacman, AUR, apt, dnf, uv tools, npm globals, cargo installs)
 - **Scripts and hooks** — run setup once, on a schedule, or when matching files change

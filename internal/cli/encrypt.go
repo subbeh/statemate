@@ -18,7 +18,7 @@ var encryptCmd = &cobra.Command{
 	Short: "Encrypt a managed file",
 	Long: `Encrypt a file in place.
 
-This reads the file, encrypts it using the configured age recipients,
+This reads the file, encrypts it to the configured recipients,
 writes it back, and adds the #enc suffix to the filename.
 
 The file can be a managed file, named by its source or its target, or any
@@ -26,11 +26,13 @@ other file (e.g. a var_file in .matedata/). Paths are resolved relative to the
 current directory, falling back to the source directory. A bare file name is
 not searched for.
 
-The age recipients must be configured in mate.yaml:
+The recipients must be configured in mate.yaml, for age or for gpg:
 
   age:
     recipients:
-      - age1...`,
+      - age1...
+
+With recipients for both, encrypt_with says which of the two to use.`,
 	Example: `  mate encrypt nvim/secrets.yaml
   mate encrypt .matedata/secrets.yaml`,
 	Args:              cobra.ExactArgs(1),
@@ -47,12 +49,6 @@ func runEncrypt(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg := env.Config
-
-	if cfg.Age == nil || len(cfg.Age.Recipients) == 0 {
-		return fmt.Errorf("no age recipients configured in mate.yaml")
-	}
-
 	enc := env.Enc
 
 	srcPattern := args[0]
@@ -105,7 +101,7 @@ func resolveEncryptedFilePath(pattern string, sourceDir string) string {
 	return find(filepath.Join(sourceDir, pattern))
 }
 
-func encryptFileAt(path string, perm os.FileMode, enc *encrypt.AgeEncryptor) error {
+func encryptFileAt(path string, perm os.FileMode, enc *encrypt.Encryptor) error {
 	plaintext, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("reading file: %w", err)

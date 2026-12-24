@@ -35,7 +35,7 @@ When some references are not in the vault, or their command fails, mate names
 them all and fails. The other secrets are cached, and a failed one keeps the
 value it had.
 
-Needs an age identity to encrypt the cache with. Bitwarden references also need
+Needs an age or gpg key to encrypt the cache with. Bitwarden references also need
 the bw CLI, logged in. A locked Bitwarden vault is unlocked for you.`,
 	Example: `  mate secrets update
   mate secrets update 'github*'`,

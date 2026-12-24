@@ -32,7 +32,7 @@ type Applier struct {
 
 	db      *state.DB
 	tmplCtx *template.Context
-	enc     *encrypt.AgeEncryptor
+	enc     *encrypt.Encryptor
 	dryRun  bool
 	force   bool
 	list    bool
@@ -100,7 +100,7 @@ func (s ChangeStatus) Marker() string {
 	}
 }
 
-func NewApplier(db *state.DB, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, dryRun, force, list bool) *Applier {
+func NewApplier(db *state.DB, tmplCtx *template.Context, enc *encrypt.Encryptor, dryRun, force, list bool) *Applier {
 	return &Applier{
 		db:      db,
 		tmplCtx: tmplCtx,
@@ -405,7 +405,7 @@ func (a *Applier) importFile(entry *source.Entry) error {
 		// Writing the target back unencrypted would put plaintext into the repo
 		// under an #enc name.
 		if a.enc == nil || !a.enc.CanEncrypt() {
-			return fmt.Errorf("%s is #enc but no age recipients are configured to re-encrypt it", entry.SourcePath)
+			return fmt.Errorf("%s is #enc but no age recipients or gpg.recipients are configured to re-encrypt it", entry.SourcePath)
 		}
 		content, err = a.enc.Encrypt(content)
 		if err != nil {
