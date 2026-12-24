@@ -82,14 +82,14 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	if cfg.Age == nil || (cfg.Age.Identity == "" && cfg.Age.IdentityCommand == "") {
-		return fmt.Errorf("no age identity configured for decryption")
-	}
-	if cfg.Age == nil || len(cfg.Age.Recipients) == 0 {
-		return fmt.Errorf("no age recipients configured for encryption")
-	}
-
 	enc := env.Enc
+	if !enc.CanDecrypt() {
+		return fmt.Errorf("no age identity or gpg.recipients configured for decryption")
+	}
+	// Find out now, not after the user has made changes that cannot be saved.
+	if _, err := enc.Encrypt(nil); err != nil {
+		return fmt.Errorf("the file could not be re-encrypted: %w", err)
+	}
 
 	// Capture the existing mode so it can be preserved on write-back.
 	info, err := os.Stat(editPath)

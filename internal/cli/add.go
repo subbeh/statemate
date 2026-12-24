@@ -283,10 +283,6 @@ func addFileToSource(targetPath string, info os.FileInfo, sourceDir string, cfg 
 	}
 
 	if addEncrypt {
-		if cfg.Age == nil || len(cfg.Age.Recipients) == 0 {
-			return fmt.Errorf("encryption requested but no age recipients configured")
-		}
-
 		enc, err := cfg.Encryptor()
 		if err != nil {
 			return fmt.Errorf("creating encryptor: %w", err)

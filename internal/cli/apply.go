@@ -126,7 +126,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 // confirmApply asks whether to apply the listed changes. [d]iff pages their
 // diff and asks again; Enter applies, any other key cancels. [s]elect applies
 // too, and returns whether each listed target was checked.
-func confirmApply(question string, changes []*target.Change, orphans []string, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) (bool, map[string]bool, error) {
+func confirmApply(question string, changes []*target.Change, orphans []string, tmplCtx *template.Context, enc *encrypt.Encryptor, diffTool string) (bool, map[string]bool, error) {
 	for {
 		fmt.Printf("\n%s [Y]es / [n]o / [d]iff / [s]elect: ", question)
 		key, err := util.ReadKey()
@@ -224,7 +224,7 @@ var runChecklist = func(options []huh.Option[string]) ([]string, error) {
 
 // pageDiffs shows the diffs through $PAGER (less by default) when stdout is a
 // terminal, and prints them otherwise.
-func pageDiffs(changes []*target.Change, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) error {
+func pageDiffs(changes []*target.Change, tmplCtx *template.Context, enc *encrypt.Encryptor, diffTool string) error {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		return writeDiffs(os.Stdout, changes, tmplCtx, enc, diffTool)
 	}

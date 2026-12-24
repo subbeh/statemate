@@ -33,7 +33,7 @@ with a prefix ending in '*'.
 When some references are not in the vault, the command names them all and fails.
 The other secrets are cached, and a failed one keeps the value it had.
 
-Needs the bw CLI, logged in, and an age identity to encrypt the cache with. A
+Needs the bw CLI, logged in, and an age or gpg key to encrypt the cache with. A
 locked vault is unlocked for you.`,
 	Example: `  mate secrets update
   mate secrets update 'github*'`,

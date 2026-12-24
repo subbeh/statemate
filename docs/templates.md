@@ -174,7 +174,7 @@ template that fails to parse reports the line:
 Error: rendering template: template: :4: function "splitLst" not defined
 ```
 
-Encrypted templates are decrypted first, so `mate eval` needs your age identity.
+Encrypted templates are decrypted first, so `mate eval` needs your age or gpg key.
 
 `mate status` does not stop on a template that fails to render: it reports the
 file as modified. `mate diff` and `mate apply` stop with the error. When a file

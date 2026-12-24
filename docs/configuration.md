@@ -84,7 +84,9 @@ secrets_cache: "~/.local/state/statemate/secrets.age"
 | `source_dir` | string | Where to find `mate.yaml`. Only meaningful in the local config |
 | `editor` | string | Editor for `mate edit`, with any arguments (`code --wait`). Overrides `$VISUAL` and `$EDITOR`; falls back to `vi` |
 | `diff_tool` | string | External diff tool for `mate diff`, and for the `[d]iff` answers to `mate apply`'s confirmation and to a conflict, with any arguments. Run as `<tool> <old> <new>` |
-| `age` | map | Encryption settings — see [age](#age) |
+| `age` | map | Encryption with age — see [age](#age) |
+| `gpg` | map | Encryption with gpg — see [gpg](#gpg) |
+| `encrypt_with` | string | `age` or `gpg`: which one encrypts when both have recipients — see [gpg](#gpg) |
 | `variables` | map | Values available to templates as `.Vars`. Values may be templates — see [variables](#variables) |
 | `var_files` | list | YAML/TOML files to load variables from |
 | `packages` | map | Packages to install — see [Packages](packages.md) |
@@ -119,6 +121,29 @@ runs at most once per command, and only when there is something to decrypt.
 that needs to read them. SSH keys are not supported as recipients.
 
 [Encryption](encryption.md) walks through creating a key and storing it.
+
+### `gpg`
+
+```yaml
+gpg:
+  recipients:
+    - 0123456789ABCDEF0123456789ABCDEF01234567
+```
+
+`recipients` are the full fingerprints of the keys files are encrypted *to*, as
+`gpg --list-keys` prints them. Names, email addresses and short key IDs are not
+accepted. statemate runs the `gpg` command, which finds the secret key in its own
+keyring or on a smartcard, so there is no `identity` to set.
+
+`age` and `gpg` can be used together. A file is decrypted with whichever one
+encrypted it. When both have recipients, `encrypt_with` names the one to encrypt
+with, and encrypting without it is an error:
+
+```yaml
+encrypt_with: gpg
+```
+
+See [Using gpg instead](encryption.md#using-gpg-instead).
 
 ### `variables`
 
@@ -240,7 +265,7 @@ profiles:
 ```
 
 Every profile's includes are read when the config loads, including inactive
-profiles. An `#enc` include therefore needs a working age identity on every
+profiles. An `#enc` include therefore needs a working age or gpg key on every
 machine, not only on those that use that profile.
 
 ### `ignore`
@@ -372,9 +397,10 @@ editor: nvim
 looks for `mate.yaml` in the current directory.
 
 Only a subset of keys is honoured here: `sources`, `default_source`,
-`target_base`, `profile`, `editor`, `age`, `variables`, `var_files`,
-`packages`, `profiles`, `diff_tool`, `hooks`, `log_file` and `log_level`. Others,
-including `include`, `ignore`, `aur_helper` and `secrets_cache`, are ignored.
+`target_base`, `profile`, `editor`, `age`, `gpg`, `encrypt_with`, `variables`,
+`var_files`, `packages`, `profiles`, `diff_tool`, `hooks`, `log_file` and
+`log_level`. Others, including `include`, `ignore`, `aur_helper` and
+`secrets_cache`, are ignored.
 
 Each key **replaces** the repository's value; nothing is merged. A local
 `variables:` with one entry drops all of the repository's top-level variables,

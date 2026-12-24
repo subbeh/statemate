@@ -749,7 +749,7 @@ func TestEncryptedWithoutIdentityErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, enc := range map[string]*encrypt.AgeEncryptor{"no age config": nil, "recipients only": recipientsOnly} {
+	for name, enc := range map[string]*encrypt.Encryptor{"no age config": nil, "recipients only": {Age: recipientsOnly}} {
 		t.Run(name, func(t *testing.T) {
 			f := newImportFixture(t, "token#enc", "-----BEGIN AGE ENCRYPTED FILE-----\n")
 
@@ -856,10 +856,11 @@ func TestComputeChanges_TargetMatchingSourceIsNotConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := encrypt.NewAgeEncryptor(identity.String(), "", []string{identity.Recipient().String()})
+	ageEnc, err := encrypt.NewAgeEncryptor(identity.String(), "", []string{identity.Recipient().String()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	enc := &encrypt.Encryptor{Age: ageEnc}
 	ciphertext, err := enc.Encrypt([]byte("secret"))
 	if err != nil {
 		t.Fatal(err)

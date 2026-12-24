@@ -22,10 +22,11 @@ func TestRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := encrypt.NewAgeEncryptor(identity.String(), "", []string{identity.Recipient().String()})
+	ageEnc, err := encrypt.NewAgeEncryptor(identity.String(), "", []string{identity.Recipient().String()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	enc := &encrypt.Encryptor{Age: ageEnc}
 	recipientsOnly, err := encrypt.NewAgeEncryptor("", "", []string{identity.Recipient().String()})
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +48,7 @@ func TestRender(t *testing.T) {
 		content   string
 		generated bool
 		tmplCtx   *template.Context
-		enc       *encrypt.AgeEncryptor
+		enc       *encrypt.Encryptor
 		want      string
 		wantErr   string
 	}{
@@ -58,7 +59,7 @@ func TestRender(t *testing.T) {
 		{name: "tmpl that fails", attrs: tmpl, content: "{{ .Profile", tmplCtx: ctx, wantErr: "rendering"},
 		{name: "enc", attrs: encAttr, content: encrypted("secret"), enc: enc, want: "secret"},
 		{name: "enc without age config", attrs: encAttr, content: encrypted("secret"), wantErr: "no age identity"},
-		{name: "enc with recipients only", attrs: encAttr, content: encrypted("secret"), enc: recipientsOnly, wantErr: "no age identity"},
+		{name: "enc with recipients only", attrs: encAttr, content: encrypted("secret"), enc: &encrypt.Encryptor{Age: recipientsOnly}, wantErr: "no age identity"},
 		{name: "enc tmpl", attrs: source.Attrs{Encrypted: true, Template: true}, content: encrypted("{{ .Profile }}"), tmplCtx: ctx, enc: enc, want: "work"},
 	}
 	for i, tt := range tests {

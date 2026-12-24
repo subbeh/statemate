@@ -100,7 +100,7 @@ func (b *bootstrap) load() error {
 	env, err := plan.NewEnv(b.cfgPath, b.profile, config.SkipEncrypted(func(path string) {
 		if !b.skipped[path] {
 			b.skipped[path] = true
-			fmt.Printf("Skipping %s: no age identity to decrypt it with yet\n", path)
+			fmt.Printf("Skipping %s: no key to decrypt it with yet\n", path)
 		}
 	}))
 	if err != nil {

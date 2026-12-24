@@ -26,7 +26,7 @@ Features:
   - Multi-directory source management, one directory per application
   - Profile-based configuration with auto-detection
   - Template rendering with Go text/template
-  - Age encryption for sensitive files
+  - Age or gpg encryption for sensitive files
   - Declarative package management (brew, pacman, the AUR via yay or paru, apt, dnf, uv tools, npm globals, and cargo installs)
   - System file management with permission control
 

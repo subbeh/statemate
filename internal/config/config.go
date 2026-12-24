@@ -15,6 +15,8 @@ type Config struct {
 	Profile       string              `yaml:"profile" toml:"profile"`
 	Editor        string              `yaml:"editor" toml:"editor"`
 	Age           *AgeConfig          `yaml:"age" toml:"age"`
+	GPG           *GPGConfig          `yaml:"gpg" toml:"gpg"`
+	EncryptWith   string              `yaml:"encrypt_with" toml:"encrypt_with"`
 	Variables     map[string]any      `yaml:"variables" toml:"variables"`
 	VarFiles      []string            `yaml:"var_files" toml:"var_files"`
 	Packages     PackageList  `yaml:"packages" toml:"packages"`
@@ -29,27 +31,36 @@ type Config struct {
 	Init         *InitConfig  `yaml:"init" toml:"init"`
 
 	sourceDir string
-	// skipEncrypted is told of each file left out for want of an age identity.
+	// skipEncrypted is told of each file left out for want of a key.
 	skipEncrypted func(path string)
 	// enc is what Encryptor returns once it has been asked for.
-	enc *encrypt.AgeEncryptor
-	// noIdentityCommand keeps Encryptor from using identity_command.
+	enc *encrypt.Encryptor
+	// noIdentityCommand keeps Encryptor from using identity_command and gpg.
 	noIdentityCommand bool
 }
 
-// Encryptor returns the encryptor for the age block, or nil without one. It is
+// Encryptor returns the encryptor for the age and gpg blocks, or nil without either. It is
 // the same one every time, so that the identity is loaded at most once.
-func (c *Config) Encryptor() (*encrypt.AgeEncryptor, error) {
-	if c.enc != nil || c.Age == nil {
+func (c *Config) Encryptor() (*encrypt.Encryptor, error) {
+	if c.enc != nil || c.Age == nil && c.GPG == nil {
 		return c.enc, nil
 	}
-	identity, command := c.Age.Identity, c.Age.IdentityCommand
-	if c.noIdentityCommand && command != "" {
-		identity, command = "", ""
+	enc := &encrypt.Encryptor{With: c.EncryptWith}
+	if c.Age != nil {
+		identity, command := c.Age.Identity, c.Age.IdentityCommand
+		if c.noIdentityCommand && command != "" {
+			identity, command = "", ""
+		}
+		var err error
+		if enc.Age, err = encrypt.NewAgeEncryptor(identity, command, c.Age.Recipients); err != nil {
+			return nil, err
+		}
 	}
-	var err error
-	c.enc, err = encrypt.NewAgeEncryptor(identity, command, c.Age.Recipients)
-	return c.enc, err
+	if c.GPG != nil && !c.noIdentityCommand {
+		enc.GPG = encrypt.NewGPG(c.GPG.Recipients)
+	}
+	c.enc = enc
+	return enc, nil
 }
 
 func (c *Config) ApplyOverrides(override *Config) {
@@ -73,6 +84,12 @@ func (c *Config) ApplyOverrides(override *Config) {
 	}
 	if override.Age != nil {
 		c.Age = override.Age
+	}
+	if override.GPG != nil {
+		c.GPG = override.GPG
+	}
+	if override.EncryptWith != "" {
+		c.EncryptWith = override.EncryptWith
 	}
 	if override.Variables != nil {
 		c.Variables = override.Variables
@@ -143,6 +160,10 @@ type AgeConfig struct {
 	Identity        string   `yaml:"identity" toml:"identity"`
 	IdentityCommand string   `yaml:"identity_command" toml:"identity_command"`
 	Recipients      []string `yaml:"recipients" toml:"recipients"`
+}
+
+type GPGConfig struct {
+	Recipients []string `yaml:"recipients" toml:"recipients"`
 }
 
 type DirConfig struct {

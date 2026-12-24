@@ -408,9 +408,6 @@ func (c *Config) loadInclude(f string) (*includeFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !dec.CanDecrypt() {
-			return nil, fmt.Errorf("file is %w", ErrNoIdentity)
-		}
 		data, err = dec.Decrypt(data)
 		if err != nil {
 			return nil, fmt.Errorf("decrypting: %w", err)

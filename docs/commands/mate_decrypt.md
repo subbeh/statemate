@@ -6,10 +6,10 @@ Decrypt a managed file
 
 Decrypt a file in place.
 
-This reads the encrypted file, decrypts it using the configured age identity,
-writes it back, and removes the #enc attribute from the filename
-wherever it appears among the attributes (config#enc#tmpl becomes
-config#tmpl).
+This reads the encrypted file, decrypts it with the configured age identity
+or with gpg, whichever it was encrypted with, writes it back, and removes the
+#enc attribute from the filename wherever it appears among the attributes
+(config#enc#tmpl becomes config#tmpl).
 
 The file can be a managed file, named by its source or its target, or any
 other file (e.g. a var_file in .matedata/). Paths are resolved relative to the
@@ -22,6 +22,8 @@ The age identity must be configured in mate.yaml:
 age:
   identity: "~/.config/statemate/key.txt"
 ```
+
+gpg finds the key in its own keyring, and needs only gpg.recipients.
 
 ```
 mate decrypt <source> [flags]

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `apt` is a package manager, for Debian and Ubuntu. Without brew, a bare name such as `- ripgrep` is now installed there with `apt-get`, where it was ignored. `- fd: [brew, apt: fd-find]` gives a package its name in apt. `mate packages apply --prune` never removes an apt package
 - `dnf` is a package manager, for Fedora and RHEL. Without brew, a bare name such as `- ripgrep` is now installed there with `dnf`, where it was ignored. `- fd: [brew, dnf: fd-find]` gives a package its name in dnf. `mate packages apply --prune` never removes a dnf package
+- `#enc` files and the secrets cache can be encrypted with gpg, for example with a key on a YubiKey: list the key's full fingerprint under `gpg.recipients`. No age key is needed. mate runs `gpg`, so gpg-agent asks for the passphrase or PIN. A repository can hold both age and gpg files, and with recipients for both, `encrypt_with: age` or `gpg` picks the one that encrypts
 
 ### Changed
 - The question `mate apply` asks before it applies spells out its choices: `Apply these changes? [Y]es / [n]o / [d]iff / [s]elect:`, where it asked `[Y/n/d/s]`. The keys work as before

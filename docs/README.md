@@ -23,7 +23,7 @@ makes it so.
   overwritten silently.
 - **One repository, many machines.** Auto-detected profiles pick sources, files,
   variables, and packages per machine.
-- **Templates and secrets.** Go templates with sprig, age encryption, and
+- **Templates and secrets.** Go templates with sprig, age or gpg encryption, and
   Bitwarden references cached locally.
 - **Packages.** Homebrew, pacman, the AUR, apt, and dnf, declared next to the config
   they belong to.
@@ -45,7 +45,7 @@ makes it so.
 |-------|----------|
 | [Organising Your Repository](repository-layout.md) | A layout that scales: one source per tool, packages and scripts alongside |
 | [Different Machines](machines.md) | Profiles, per-machine files, and templates |
-| [Encryption and Secrets](encryption.md) | Creating an age key, encrypting files, Bitwarden secrets |
+| [Encryption and Secrets](encryption.md) | Creating an age key or using gpg, encrypting files, Bitwarden secrets |
 | [Managing System Files](system-files.md) | `/etc`, ownership, sudo, and reloading services |
 | [Setting Up a New Machine](new-machine.md) | One command with `mate init <repo>`, and the first apply |
 | [Tips & Tricks](tips.md) | Neovim, tmux, git, shell, and status bar integration |

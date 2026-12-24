@@ -19,10 +19,10 @@ var decryptCmd = &cobra.Command{
 	Short: "Decrypt a managed file",
 	Long: `Decrypt a file in place.
 
-This reads the encrypted file, decrypts it using the configured age identity,
-writes it back, and removes the #enc attribute from the filename
-wherever it appears among the attributes (config#enc#tmpl becomes
-config#tmpl).
+This reads the encrypted file, decrypts it with the configured age identity
+or with gpg, whichever it was encrypted with, writes it back, and removes the
+#enc attribute from the filename wherever it appears among the attributes
+(config#enc#tmpl becomes config#tmpl).
 
 The file can be a managed file, named by its source or its target, or any
 other file (e.g. a var_file in .matedata/). Paths are resolved relative to the
@@ -32,7 +32,9 @@ optional. A bare file name is not searched for.
 The age identity must be configured in mate.yaml:
 
   age:
-    identity: "~/.config/statemate/key.txt"`,
+    identity: "~/.config/statemate/key.txt"
+
+gpg finds the key in its own keyring, and needs only gpg.recipients.`,
 	Example: `  mate decrypt nvim/secrets.yaml#enc
   mate decrypt .matedata/secrets.yaml`,
 	Args:              cobra.ExactArgs(1),
@@ -51,11 +53,10 @@ func runDecrypt(cmd *cobra.Command, args []string) error {
 	}
 	cfg := env.Config
 
-	if cfg.Age == nil || (cfg.Age.Identity == "" && cfg.Age.IdentityCommand == "") {
-		return fmt.Errorf("no age identity configured in mate.yaml")
-	}
-
 	enc := env.Enc
+	if !enc.CanDecrypt() {
+		return fmt.Errorf("no age identity or gpg.recipients configured in mate.yaml")
+	}
 
 	srcPattern := args[0]
 	entry, err := env.Resolve(srcPattern)
@@ -85,7 +86,7 @@ func runDecrypt(cmd *cobra.Command, args []string) error {
 	return decryptFileAt(filePath, info.Mode().Perm(), enc)
 }
 
-func decryptFileAt(path string, perm os.FileMode, enc *encrypt.AgeEncryptor) error {
+func decryptFileAt(path string, perm os.FileMode, enc *encrypt.Encryptor) error {
 	ciphertext, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("reading file: %w", err)

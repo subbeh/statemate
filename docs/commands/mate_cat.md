@@ -4,10 +4,10 @@ Print a file, decrypting it if needed
 
 ## Synopsis
 
-Print a file, decrypting it first if it is age-encrypted.
+Print a file, decrypting it first if it is encrypted.
 
-Works like cat, but an age-encrypted file is decrypted with the configured
-identity. The path is used as given: absolute, starting with ~, or relative to
+Works like cat, but a file encrypted with age or gpg is decrypted with the
+configured key. The path is used as given: absolute, starting with ~, or relative to
 the current directory.
 
 ```

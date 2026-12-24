@@ -16,10 +16,10 @@ import (
 	"github.com/subbeh/statemate/internal/util"
 )
 
-// ErrNoIdentity is returned when the secrets cache is used without an age
-// identity to encrypt it with. The cache holds every secret the templates
+// ErrNoIdentity is returned when the secrets cache is used without a key
+// to encrypt it with. The cache holds every secret the templates
 // reference, so it is never written in the clear.
-var ErrNoIdentity = errors.New("the secrets cache is encrypted with your age identity, but none is configured (set age.identity or age.identity_command)")
+var ErrNoIdentity = errors.New("the secrets cache is encrypted with your own key, but none is configured (set age.identity, age.identity_command or gpg.recipients)")
 
 // ErrUnreadableCache marks a cache that exists but is of no use, as after a change
 // of identity. The next fetch replaces it.
@@ -79,17 +79,17 @@ type ProgressFunc func(key CacheKey, changed bool)
 
 type Manager struct {
 	providers  map[string]Provider
-	enc        *encrypt.AgeEncryptor
+	enc        *encrypt.Encryptor
 	cache      *Cache
 	cachePath  string
 	onProgress ProgressFunc
 }
 
 // NewManager creates a manager whose cache is encrypted to, and decrypted with,
-// the identities enc was configured with -- whether they came from age.identity
-// or age.identity_command. enc may be nil when no age block is configured; the
+// the identities enc was configured with -- whether they came from age.identity,
+// age.identity_command or gpg. enc may be nil when neither is configured; the
 // manager then refuses to read or write the cache.
-func NewManager(enc *encrypt.AgeEncryptor, cachePath string) (*Manager, error) {
+func NewManager(enc *encrypt.Encryptor, cachePath string) (*Manager, error) {
 	m := &Manager{
 		providers: make(map[string]Provider),
 		enc:       enc,
@@ -219,8 +219,8 @@ func (m *Manager) provider(name string) (Provider, error) {
 }
 
 // GetLive reads a secret straight from its provider, logging in first when
-// nobody is. It never touches the cache: mate init needs secrets before the age
-// identity that encrypts the cache exists.
+// nobody is. It never touches the cache: mate init needs secrets before the
+// key that encrypts the cache exists.
 func (m *Manager) GetLive(key CacheKey) (string, error) {
 	provider, err := m.provider(key.Provider)
 	if err != nil {
@@ -355,14 +355,15 @@ func (m *Manager) loadCache() error {
 	// set. Handing that to age fails with an error quoting the first line of
 	// the file -- the secrets themselves -- so recognise it up front and never
 	// let its contents reach an error message.
-	if !encrypt.IsAgeFile(data) {
+	if !encrypt.IsEncrypted(data) {
 		return errUnencryptedCache
 	}
 
-	if err := m.enc.LoadIdentity(); err != nil {
+	plaintext, err := m.enc.Decrypt(data)
+	// Not the cache's fault: a cancelled PIN prompt must not get it replaced.
+	if errors.Is(err, encrypt.ErrIdentity) || errors.Is(err, encrypt.ErrGPG) {
 		return err
 	}
-	plaintext, err := m.enc.Decrypt(data)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnreadableCache, err)
 	}

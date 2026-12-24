@@ -73,18 +73,18 @@ func (c *InitConfig) merge(add *InitConfig) *InitConfig {
 }
 
 // ErrNoIdentity means a file is encrypted and there is no age identity to read it with.
-var ErrNoIdentity = errors.New("encrypted but no age identity is configured")
+var ErrNoIdentity = encrypt.ErrNoIdentity
 
 // LoadOption adjusts Load.
 type LoadOption func(*Config)
 
-// SkipEncrypted leaves out the #enc includes and var_files that have no age
-// identity to decrypt them, passing each to note, instead of failing.
+// SkipEncrypted leaves out the #enc includes and var_files that have no key
+// to decrypt them, passing each to note, instead of failing.
 func SkipEncrypted(note func(path string)) LoadOption {
 	return func(c *Config) { c.skipEncrypted = note }
 }
 
-// WithoutIdentityCommand never runs identity_command, which could prompt, and
+// WithoutIdentityCommand never runs identity_command or gpg, which could prompt, and
 // leaves out the files it would have decrypted. It is for shell completion.
 func WithoutIdentityCommand() LoadOption {
 	return func(c *Config) {
@@ -101,7 +101,8 @@ func KeepIdentity(prev *Config) LoadOption {
 
 // Skips reports whether err, from reading path, is one SkipEncrypted ignores.
 func (c *Config) Skips(path string, err error) bool {
-	if c.skipEncrypted == nil || !errors.Is(err, ErrNoIdentity) && !errors.Is(err, encrypt.ErrIdentity) {
+	isErr := func(target error) bool { return errors.Is(err, target) }
+	if c.skipEncrypted == nil || !slices.ContainsFunc([]error{ErrNoIdentity, encrypt.ErrIdentity, encrypt.ErrNoGPGKey, encrypt.ErrGPG}, isErr) {
 		return false
 	}
 	c.skipEncrypted(path)
