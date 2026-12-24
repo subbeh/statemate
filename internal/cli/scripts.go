@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/olekukonko/tablewriter"
 	"github.com/olekukonko/tablewriter/tw"
@@ -81,6 +82,7 @@ script this way marks it done.`,
 func init() {
 	rootCmd.AddCommand(scriptsCmd)
 	scriptsCmd.AddCommand(scriptsListCmd)
+	supportJSON(scriptsListCmd)
 	scriptsCmd.AddCommand(scriptsRunCmd)
 
 	scriptsRunCmd.Flags().Bool("dry-run", false, "show what would be done without running")
@@ -108,6 +110,9 @@ func runScriptsList(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(allScripts) == 0 {
+		if wantsJSON(cmd) {
+			return printJSON([]scriptJSON{})
+		}
 		fmt.Println("No scripts found")
 		return nil
 	}
@@ -138,19 +143,20 @@ func runScriptsList(cmd *cobra.Command, args []string) error {
 	hasTags := slices.ContainsFunc(allScripts, func(s *scripts.Script) bool { return len(s.Tags) > 0 })
 
 	var data [][]string
+	var payload []scriptJSON
 
 	for _, script := range allScripts {
 		active := script.Profile == "" || slices.Contains(profileChain, script.Profile)
 
+		lastRun, _ := db.GetScriptRun(script.Path)
 		var status string
 		if !active {
 			status = "n/a"
 		} else {
-			lastRun, _ := db.GetScriptRun(script.Path)
 			switch script.Frequency {
 			case scripts.FreqOnce:
 				if lastRun != nil {
-					status = "done (" + lastRun.RunAt.Format("2006-01-02 15:04") + ")"
+					status = "done"
 				} else {
 					status = "pending"
 				}
@@ -158,18 +164,53 @@ func runScriptsList(cmd *cobra.Command, args []string) error {
 				// Driven by pending changes to the script's source, so ask the
 				// shared scheduler rather than duplicating the rule here.
 				due, _, _ := scripts.ShouldRun(script, db, changed)
-				switch {
-				case due:
+				if due {
 					status = "pending"
-				case lastRun != nil:
-					status = "unchanged (" + lastRun.RunAt.Format("2006-01-02 15:04") + ")"
-				default:
+				} else {
 					status = "unchanged"
 				}
 			default:
 				if lastRun != nil {
-					status = "ran " + lastRun.RunAt.Format("2006-01-02 15:04")
+					status = "ran"
 				}
+			}
+		}
+
+		source := ""
+		if script.SourceDir != "" {
+			source = filepath.Base(script.SourceDir)
+		}
+
+		if wantsJSON(cmd) {
+			ranAt := ""
+			if lastRun != nil {
+				ranAt = lastRun.RunAt.Format(time.RFC3339)
+			}
+			payload = append(payload, scriptJSON{
+				Name:        script.Name,
+				Path:        script.Path,
+				SourceName:  source,
+				Order:       script.Order,
+				Frequency:   script.Frequency.String(),
+				Timing:      script.Timing.String(),
+				Status:      status,
+				LastRun:     ranAt,
+				Profile:     script.Profile,
+				Tmpl:        script.Template,
+				NoConfirm:   script.NoConfirm,
+				Description: script.Description,
+				Tags:        orEmpty(script.Tags),
+			})
+			continue
+		}
+
+		if lastRun != nil {
+			ranAt := lastRun.RunAt.Format("2006-01-02 15:04")
+			switch status {
+			case "done", "unchanged":
+				status += " (" + ranAt + ")"
+			case "ran":
+				status += " " + ranAt
 			}
 		}
 
@@ -182,11 +223,6 @@ func runScriptsList(cmd *cobra.Command, args []string) error {
 		}
 		if script.NoConfirm {
 			name += " [noconfirm]"
-		}
-
-		source := ""
-		if script.SourceDir != "" {
-			source = filepath.Base(script.SourceDir)
 		}
 
 		row := []string{
@@ -202,6 +238,10 @@ func runScriptsList(cmd *cobra.Command, args []string) error {
 			row = append(row, strings.Join(script.Tags, " "))
 		}
 		data = append(data, row)
+	}
+
+	if wantsJSON(cmd) {
+		return printJSON(payload)
 	}
 
 	// Fit the description to whatever the terminal leaves after the other

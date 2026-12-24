@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
@@ -43,7 +44,7 @@ same way. Packages, scripts and secrets are always reported in full.
 
 --short prints one compact line for status bars, and nothing when there is
 nothing to do. It covers files, orphans, scripts and secrets, not packages or
-hooks.`,
+hooks. It cannot be combined with --json.`,
 	Args:              cobra.MaximumNArgs(1),
 	RunE:              runStatus,
 	ValidArgsFunction: completePendingFiles,
@@ -54,9 +55,16 @@ func init() {
 	statusCmd.Flags().Bool("short", false, "compact output for statuslines (format: +N ~N !N <N ?N *N sN)")
 	statusCmd.Flags().Bool("sudo", false, "use sudo to check files requiring elevated access")
 	addScopeFlag(statusCmd)
+	supportJSON(statusCmd)
 }
 
 func runStatus(cmd *cobra.Command, args []string) error {
+	short, _ := cmd.Flags().GetBool("short")
+	asJSON := wantsJSON(cmd)
+	if short && asJSON {
+		return errors.New("cannot combine --short with --json; use one or the other")
+	}
+
 	env, err := newEnv(cmd)
 	if err != nil {
 		return err
@@ -70,7 +78,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	defer func() { _ = p.Close() }()
 	tree := p.Tree
 
-	if tree.HasConflicts() {
+	if tree.HasConflicts() && !asJSON {
 		printConflicts(tree, color.YellowString("Warning:"))
 		fmt.Fprintln(os.Stderr)
 	}
@@ -119,10 +127,20 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	var pendingPackages []missingPkgs
 	syncResults, err := packages.ComputeSync(cfg, profileName, sourcePaths,
 		packages.WithDirConfigRenderer(plan.DirConfigRenderer(tmplCtx)))
+	warnings := []string{}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s not checking packages: %v\n", color.YellowString("Warning:"), err)
+		warnings = append(warnings, fmt.Sprintf("not checking packages: %v", err))
 	}
-	_ = warnUnchecked(syncResults)
+	for _, r := range syncResults {
+		if r.Err != nil {
+			warnings = append(warnings, uncheckedMessage(r))
+		}
+	}
+	if !asJSON {
+		for _, w := range warnings {
+			fmt.Fprintf(os.Stderr, "%s %s\n", color.YellowString("Warning:"), w)
+		}
+	}
 	for _, r := range syncResults {
 		if missing := r.Missing(); len(missing) > 0 {
 			pendingPackages = append(pendingPackages, missingPkgs{manager: r.Manager, packages: missing})
@@ -167,7 +185,53 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 	pendingHooks := hookSet.WithPending(hookSet.Trigger(hookChanges(written, sourcePaths), profileChain), leftPending, profileChain)
 
-	short, _ := cmd.Flags().GetBool("short")
+	if asJSON {
+		payload := statusJSON{
+			Changes:   []changeJSON{},
+			Orphans:   orEmpty(orphans),
+			Conflicts: []conflictJSON{},
+			Scripts:   []pendingScriptJSON{},
+			Hooks:     []pendingHookJSON{},
+			Packages:  []missingPackagesJSON{},
+			Secrets:   pendingSecretsJSON{Pending: pendingSecrets},
+			Skipped:   orEmpty(result.Skipped),
+			Warnings:  warnings,
+		}
+		for _, c := range filteredChanges {
+			payload.Changes = append(payload.Changes, changeJSON{
+				Target:     c.Entry.TargetPath,
+				Source:     c.Entry.SourcePath,
+				SourceName: extractSourceDir(c.Entry),
+				Status:     c.Status.String(),
+			})
+		}
+		for _, c := range tree.Conflicts {
+			payload.Conflicts = append(payload.Conflicts, conflictJSON{Target: c.TargetPath, Sources: c.Sources})
+		}
+		slices.SortFunc(payload.Conflicts, func(a, b conflictJSON) int { return strings.Compare(a.Target, b.Target) })
+		for _, s := range pendingScripts {
+			payload.Scripts = append(payload.Scripts, pendingScriptJSON{
+				Name:        s.Name,
+				Frequency:   s.Frequency.String(),
+				Timing:      s.Timing.String(),
+				NoConfirm:   s.NoConfirm,
+				Description: s.Description,
+			})
+		}
+		for _, h := range pendingHooks {
+			payload.Hooks = append(payload.Hooks, pendingHookJSON{
+				Name:        h.Name,
+				Files:       orEmpty(h.Files),
+				NoConfirm:   !h.Confirms(),
+				Description: h.Description,
+			})
+		}
+		for _, m := range pendingPackages {
+			payload.Packages = append(payload.Packages, missingPackagesJSON{Manager: m.manager, Missing: m.packages})
+		}
+		return printJSON(payload)
+	}
+
 	if short {
 		return printShortStatus(filteredChanges, orphans, pendingScripts, pendingSecrets)
 	}
