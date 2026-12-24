@@ -25,7 +25,7 @@ make lint       # Run golangci-lint
 - `internal/profile/` - Profile detection
 - `internal/template/` - Go template rendering
 - `internal/encrypt/` - Age encryption
-- `internal/packages/` - Package managers (brew, pacman, aur, apt, uv, npm, cargo)
+- `internal/packages/` - Package managers (brew, pacman, aur, apt, dnf, uv, npm, cargo)
 - `internal/scripts/` - Lifecycle script execution
 - `internal/hooks/` - Command hooks
 - `internal/plan/` - What a run works from, and what the sources say should be on disk

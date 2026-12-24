@@ -12,7 +12,7 @@ Features:
 - Profile-based configuration with auto-detection
 - Template rendering with Go text/template
 - Age encryption for sensitive files
-- Declarative package management (brew, pacman, the AUR via yay or paru, apt, uv tools, npm globals, and cargo installs)
+- Declarative package management (brew, pacman, the AUR via yay or paru, apt, dnf, uv tools, npm globals, and cargo installs)
 - System file management with permission control
 
 Use "mate [command] --help" for more information about a command.

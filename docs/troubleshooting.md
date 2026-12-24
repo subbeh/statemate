@@ -221,7 +221,7 @@ The file is appended to, so it keeps earlier runs. The levels are:
   a `msg=run` line giving the version and arguments; a run that changed nothing
   leaves no line at all.
 - `debug`: every run's `msg=run` line, and also every external command mate runs
-  (brew, pacman, apt-get, sudo, bw, scripts, hooks, `cmd` templates) with its exit code
+  (brew, pacman, apt-get, dnf, sudo, bw, scripts, hooks, `cmd` templates) with its exit code
   and duration, the config and profile mate resolved, the status of every file
   (`new`, `modified`, `unchanged`, `conflict`, ...), the answer to each
   conflict, whether each script was due, and each hook that was triggered
