@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -10,8 +11,9 @@ import (
 	"golang.org/x/term"
 )
 
-// Gate decides whether the scripts and hooks of one command run. They all go
-// through the same one, so an [a]ll answer covers whatever comes after it.
+// Gate decides whether the scripts, hooks and package installs of one command run.
+// They all go through the same one, so an [a]ll answer covers whatever comes after
+// it.
 type Gate struct {
 	// DryRun prints what would run instead of asking.
 	DryRun bool
@@ -21,8 +23,10 @@ type Gate struct {
 	Unasked []string
 }
 
-// Step is a script or hook that is due.
+// Step is a script, hook or package install that is due.
 type Step struct {
+	// Verb is what to do with it: "run" unless given.
+	Verb  string
 	Title string
 	// Details are printed under the question, Preview in a dry run.
 	Details, Preview []string
@@ -52,9 +56,10 @@ var IsInteractive = func() bool {
 
 // Ask decides about one step. It returns an error when the user quits.
 func (g *Gate) Ask(step Step) (Answer, error) {
+	verb := cmp.Or(step.Verb, "run")
 	switch {
 	case g.DryRun:
-		fmt.Printf("  would run: %s\n", step.Title)
+		fmt.Printf("  would %s: %s\n", verb, step.Title)
 		for _, d := range step.Preview {
 			fmt.Printf("      %s\n", d)
 		}
@@ -67,7 +72,7 @@ func (g *Gate) Ask(step Step) (Answer, error) {
 		return NotNow, nil
 	}
 
-	fmt.Printf("\nRun %s?\n", step.Title)
+	fmt.Printf("\n%s %s?\n", strings.ToUpper(verb[:1])+verb[1:], step.Title)
 	for _, d := range step.Details {
 		fmt.Printf("  %s\n", d)
 	}

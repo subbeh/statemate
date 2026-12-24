@@ -6,11 +6,17 @@ Install missing packages
 
 Install packages that are declared but not installed.
 
-Missing packages are listed per package manager, and each manager's install is
-confirmed separately with [y/N]. Use -y/--yes (or --noconfirm) to confirm all of them.
+Each package manager's install is confirmed separately, as in 'mate apply':
+Enter or [y]es installs, [n]o goes on to the next manager, [a]ll installs the
+rest without asking, and [q]uit stops. When one manager fails, the others still
+install and the command exits non-zero.
 
-Use --prune to also remove installed packages that are not in config. Removals
-are confirmed the same way, and -y/--yes confirms them too.
+Use --prune to also remove installed packages that are not in config, once
+everything is installed. Removals are asked about separately, and only [y]es
+removes: Enter and an earlier [a]ll do not.
+
+Use -y/--yes (or --noconfirm) to confirm both installs and removals. Without a
+terminal to ask on, nothing is changed without it.
 
 ```
 mate packages apply [flags]

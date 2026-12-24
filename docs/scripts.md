@@ -217,7 +217,8 @@ For unattended runs:
 | `--noconfirm` | Apply without listing the file changes and asking first (implied by `--force`) |
 
 Without a terminal to prompt on, scripts are **skipped with a warning**, which lists
-them at the end of the apply together with the skipped [hooks](hooks.md). Automated
+them at the end of the apply together with the skipped [hooks](hooks.md) and
+[package installs](packages.md). Automated
 runs must pass `--force` or `--no-scripts` explicitly.
 
 ## Execution

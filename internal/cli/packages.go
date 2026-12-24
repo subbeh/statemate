@@ -3,9 +3,11 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
@@ -14,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
+	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/util"
 )
 
@@ -55,11 +58,17 @@ var packagesApplyCmd = &cobra.Command{
 	Short: "Install missing packages",
 	Long: `Install packages that are declared but not installed.
 
-Missing packages are listed per package manager, and each manager's install is
-confirmed separately with [y/N]. Use -y/--yes (or --noconfirm) to confirm all of them.
+Each package manager's install is confirmed separately, as in 'mate apply':
+Enter or [y]es installs, [n]o goes on to the next manager, [a]ll installs the
+rest without asking, and [q]uit stops. When one manager fails, the others still
+install and the command exits non-zero.
 
-Use --prune to also remove installed packages that are not in config. Removals
-are confirmed the same way, and -y/--yes confirms them too.`,
+Use --prune to also remove installed packages that are not in config, once
+everything is installed. Removals are asked about separately, and only [y]es
+removes: Enter and an earlier [a]ll do not.
+
+Use -y/--yes (or --noconfirm) to confirm both installs and removals. Without a
+terminal to ask on, nothing is changed without it.`,
 	RunE: runPackagesApply,
 }
 
@@ -202,82 +211,114 @@ func runPackagesApply(cmd *cobra.Command, args []string) error {
 	}
 	unchecked := warnUnchecked(results)
 
-	anyChanges := false
-	for _, result := range results {
-		if len(result.Missing()) > 0 || (packagesPrune && len(result.Extra()) > 0) {
-			anyChanges = true
-			break
-		}
-	}
-
-	if !anyChanges {
+	if !slices.ContainsFunc(results, func(r packages.SyncResult) bool {
+		return len(r.Missing())+len(r.Extra()) > 0
+	}) {
 		if unchecked == nil {
 			fmt.Println(color.GreenString("All packages are in sync"))
 		}
 		return unchecked
 	}
 
-	for _, result := range results {
-		missing := result.Missing()
-		extra := result.Extra()
-		hasMissing := len(missing) > 0
-		hasExtra := packagesPrune && len(extra) > 0
+	gate := &scripts.Gate{Force: packagesAutoConfirm}
+	// What is missing may replace what is extra, so a failed install keeps both.
+	if err := installMissing(results, cfg.AURHelper, plan.Scope{}, gate); err != nil {
+		return errors.Join(unchecked, err)
+	}
+	unasked, err := removeExtras(results, cfg.AURHelper, packagesAutoConfirm)
+	if err != nil {
+		return errors.Join(unchecked, err)
+	}
+	if unasked = append(gate.Unasked, unasked...); len(unasked) > 0 {
+		return errors.Join(unchecked, fmt.Errorf("no terminal to confirm on; use -y to go ahead with:\n  - %s", strings.Join(unasked, "\n  - ")))
+	}
+	return unchecked
+}
 
-		if !hasMissing && !hasExtra {
+// installMissing offers the missing packages in scope to the gate, per manager.
+// One that fails does not stop the others.
+func installMissing(results []packages.SyncResult, aurHelper string, scope plan.Scope, gate *scripts.Gate) error {
+	var errs []error
+	announce := gate.DryRun
+	for _, result := range results {
+		// Under --source, install only what that source declares. Filter the
+		// statuses (which carry the contributing source) rather than the names.
+		missing := missingNames(scopedPackages(result.Statuses, scope))
+		if len(missing) == 0 {
 			continue
 		}
-
-		manager, err := packages.GetManager(result.Manager, cfg.AURHelper)
+		if announce {
+			fmt.Println(bold("Installing packages..."))
+			announce = false
+		}
+		title := packagesTitle(result.Manager, missing)
+		answer, err := gate.Ask(scripts.Step{Verb: "install", Title: title})
 		if err != nil {
-			return err
+			return errors.Join(append(errs, err)...)
 		}
-
-		fmt.Println("\n" + bold("=== "+result.Manager+" ==="))
-
-		if hasMissing {
-			fmt.Printf("Will install: %s\n", strings.Join(missing, ", "))
+		if answer != scripts.Run {
+			continue
 		}
+		errs = append(errs, changePackages("install", title, result.Manager, aurHelper, missing))
+	}
+	return errors.Join(errs...)
+}
 
-		if hasExtra {
-			yellow := color.New(color.FgYellow).SprintFunc()
-			fmt.Printf("%s Will remove: %s\n", yellow("WARNING:"), strings.Join(extra, ", "))
+// removeExtras asks about the packages that nothing declares, per manager. It
+// returns those it could not ask about for want of a terminal.
+//
+// It does not use the gate: an [a]ll meant for installs must not remove anything.
+func removeExtras(results []packages.SyncResult, aurHelper string, force bool) (unasked []string, err error) {
+	var errs []error
+	for _, result := range results {
+		extra := result.Extra()
+		if len(extra) == 0 {
+			continue
 		}
-
-		if !packagesAutoConfirm {
-			prompt := "Continue? [y/N] "
-			if hasExtra {
-				prompt = "This will REMOVE packages. Continue? [y/N] "
+		title := packagesTitle(result.Manager, extra)
+		if !force {
+			if !scripts.IsInteractive() {
+				unasked = append(unasked, "remove "+title)
+				continue
 			}
-			ok, err := util.Confirm(prompt, false)
+			fmt.Printf("\n%s Not in config: %s\n", color.YellowString("Warning:"), title)
+			ok, err := util.Confirm("REMOVE from this machine? [y/N] ", false)
 			if err != nil {
-				return err
+				return nil, errors.Join(append(errs, err)...)
 			}
 			if !ok {
-				fmt.Println("Skipped")
 				continue
 			}
 		}
-
-		if hasMissing {
-			fmt.Printf("Installing %d packages...\n", len(missing))
-			if err := manager.Install(missing); err != nil {
-				return fmt.Errorf("installing packages: %w", err)
-			}
-			slog.Info("installed", "manager", manager.Name(), "packages", missing)
-		}
-
-		if hasExtra {
-			fmt.Printf("Removing %d packages...\n", len(extra))
-			if err := manager.Uninstall(extra); err != nil {
-				return fmt.Errorf("removing packages: %w", err)
-			}
-			slog.Info("uninstalled", "manager", manager.Name(), "packages", extra)
-		}
-
-		fmt.Println(color.GreenString("Done"))
+		errs = append(errs, changePackages("remove", title, result.Manager, aurHelper, extra))
 	}
+	return unasked, errors.Join(errs...)
+}
 
-	return unchecked
+// changePackages installs or removes packages with their manager.
+func changePackages(verb, title, managerName, aurHelper string, names []string) error {
+	manager, err := packages.GetManager(managerName, aurHelper)
+	if err != nil {
+		return err
+	}
+	change, done := manager.Install, "installed"
+	if verb == "remove" {
+		change, done = manager.Uninstall, "uninstalled"
+	}
+	fmt.Printf("%s %s\n", color.CyanString(">>> "+verb+":"), title)
+	if err := change(names); err != nil {
+		return fmt.Errorf("could not %s %s: %w", verb, title, err)
+	}
+	slog.Info(done, "manager", managerName, "packages", names)
+	return nil
+}
+
+func packagesTitle(manager string, names []string) string {
+	noun := "packages"
+	if len(names) == 1 {
+		noun = "package"
+	}
+	return manager + " " + noun + " " + strings.Join(names, ", ")
 }
 
 // warnUnchecked names the managers that could not tell what is installed, and

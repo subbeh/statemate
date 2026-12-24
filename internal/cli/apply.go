@@ -4,16 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
-	"strings"
 
 	"charm.land/huh/v2"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
-	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/encrypt"
-	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
@@ -81,8 +77,10 @@ pending and is offered again on the next apply; [s]kip settles it. See
 Any other step that fails stops the apply. The files written until then stay,
 their hooks stay pending, and the next apply goes on from there.
 
-Missing secrets are fetched before anything is written, and missing packages
-are offered for install after the files are written.
+Missing secrets are fetched before anything is written. Missing packages are
+offered for install after the files are written, once per package manager and
+with the same question as scripts (without [s]kip). When one manager fails, the
+others still install before the apply stops.
 
 #before scripts may change variables or source files, so the sources are read
 again after them. Changes that were not listed before are then listed, with the
@@ -293,8 +291,8 @@ func pageDiffs(changes []*target.Change, tmplCtx *template.Context, enc *encrypt
 	return cmd.Run()
 }
 
-// warnUnasked lists the scripts and hooks that were skipped for want of a
-// terminal. They stay due, so an apply offers them again.
+// warnUnasked lists the scripts, hooks and package installs that were skipped for
+// want of a terminal. They stay due, so an apply offers them again.
 func warnUnasked(gate *scripts.Gate) {
 	if len(gate.Unasked) == 0 {
 		return
@@ -303,100 +301,5 @@ func warnUnasked(gate *scripts.Gate) {
 	for _, u := range gate.Unasked {
 		fmt.Fprintf(os.Stderr, "  - %s\n", u)
 	}
-	fmt.Fprintln(os.Stderr, "The next 'mate apply' offers them again. It runs them without asking with --force,\nand skips them without this warning with --no-scripts.")
-}
-
-func promptMissingPackages(cfg *config.Config, profileName string, sourcePaths []string, tmplCtx *template.Context, dryRun bool, autoConfirm bool, scope plan.Scope) error {
-	// A file-scoped run touches files only.
-	if scope.Path != "" {
-		return nil
-	}
-
-	// Packages never fail an apply whose files are already written, but a
-	// broken .mate.yaml must not make them disappear without a word.
-	results, err := packages.ComputeSync(cfg, profileName, sourcePaths,
-		packages.WithDirConfigRenderer(plan.DirConfigRenderer(tmplCtx)))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "\n%s skipping packages: %v\n", color.YellowString("Warning:"), err)
-		return nil
-	}
-	_ = warnUnchecked(results)
-
-	return installMissingPackages(results, cfg, dryRun, autoConfirm, scope)
-}
-
-func installMissingPackages(results []packages.SyncResult, cfg *config.Config, dryRun bool, autoConfirm bool, scope plan.Scope) error {
-	skippedNoTTY, err := installMissing(results, cfg, dryRun, autoConfirm, scope)
-	if errors.Is(err, util.ErrInterrupted) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	warnSkippedPackages(skippedNoTTY)
-	return nil
-}
-
-// installMissing returns the installs that could not be confirmed because no
-// answer could be read, as under cron or CI. Once stdin has failed every later
-// prompt would too, so the rest are recorded without asking.
-func installMissing(results []packages.SyncResult, cfg *config.Config, dryRun bool, autoConfirm bool, scope plan.Scope) (skippedNoTTY []string, err error) {
-	for _, result := range results {
-		// Under --source, install only what that source declares. Filter the
-		// statuses (which carry the contributing source) rather than the names.
-		missing := missingNames(scopedPackages(result.Statuses, scope))
-		if len(missing) == 0 {
-			continue
-		}
-
-		manager, err := packages.GetManager(result.Manager, cfg.AURHelper)
-		if err != nil {
-			continue
-		}
-
-		if dryRun {
-			fmt.Printf("\nMissing %s packages: %s\n", result.Manager, strings.Join(missing, ", "))
-			continue
-		}
-
-		if len(skippedNoTTY) > 0 {
-			skippedNoTTY = append(skippedNoTTY, result.Manager+": "+strings.Join(missing, ", "))
-			continue
-		}
-
-		fmt.Printf("\nMissing %s packages: %s\n", result.Manager, strings.Join(missing, ", "))
-		if !autoConfirm {
-			ok, err := util.Confirm("Install? [y/N] ", false)
-			if errors.Is(err, util.ErrInterrupted) {
-				return nil, err
-			}
-			if err != nil {
-				skippedNoTTY = append(skippedNoTTY, result.Manager+": "+strings.Join(missing, ", "))
-				continue
-			}
-			if !ok {
-				continue
-			}
-		}
-
-		if err := manager.Install(missing); err != nil {
-			return nil, fmt.Errorf("installing packages: %w", err)
-		}
-		slog.Info("installed", "manager", manager.Name(), "packages", missing)
-	}
-
-	return skippedNoTTY, nil
-}
-
-// warnSkippedPackages reports package installs that could not be confirmed
-// because there was no terminal to prompt on, matching warnUnasked.
-func warnSkippedPackages(skipped []string) {
-	if len(skipped) == 0 {
-		return
-	}
-	fmt.Fprintf(os.Stderr, "\n%s %d package install(s) skipped (no terminal to confirm on):\n", color.YellowString("Warning:"), len(skipped))
-	for _, s := range skipped {
-		fmt.Fprintf(os.Stderr, "  - %s\n", s)
-	}
-	fmt.Fprintln(os.Stderr, "Use --force to install them.")
+	fmt.Fprintln(os.Stderr, "The next 'mate apply' offers them again, or goes ahead without asking with --force.\n--no-scripts skips scripts and hooks without this warning.")
 }

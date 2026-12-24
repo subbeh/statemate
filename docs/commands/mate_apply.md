@@ -63,8 +63,10 @@ pending and is offered again on the next apply; [s]kip settles it. See
 Any other step that fails stops the apply. The files written until then stay,
 their hooks stay pending, and the next apply goes on from there.
 
-Missing secrets are fetched before anything is written, and missing packages
-are offered for install after the files are written.
+Missing secrets are fetched before anything is written. Missing packages are
+offered for install after the files are written, once per package manager and
+with the same question as scripts (without [s]kip). When one manager fails, the
+others still install before the apply stops.
 
 #before scripts may change variables or source files, so the sources are read
 again after them. Changes that were not listed before are then listed, with the
