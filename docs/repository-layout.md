@@ -57,7 +57,7 @@ profile files, `~/.local/bin` basics, common CLI packages.
 ## Per-source packages
 
 A source's `.mate.yaml` declares the packages that tool needs, using `common` for
-names shared by Homebrew and pacman and the manager-specific keys for the rest:
+names shared by Homebrew, pacman and apt and the manager-specific keys for the rest:
 
 ```yaml
 # git/.mate.yaml
