@@ -67,7 +67,7 @@ func completeManagedFiles(cmd *cobra.Command, args []string, toComplete string) 
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	env, err := newEnv(cmd)
+	env, err := newEnv(cmd, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -97,7 +97,7 @@ func completePendingFiles(cmd *cobra.Command, args []string, toComplete string) 
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	env, err := newEnv(cmd)
+	env, err := newEnv(cmd, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -107,7 +107,7 @@ func completePendingFiles(cmd *cobra.Command, args []string, toComplete string) 
 		return nil, cobra.ShellCompDirectiveError
 	}
 	defer func() { _ = p.Close() }()
-	result, err := p.Changes(false)
+	result, err := p.Pending()
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -137,7 +137,7 @@ func completePendingFiles(cmd *cobra.Command, args []string, toComplete string) 
 
 func completeSources(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath)
+	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -166,7 +166,7 @@ func completeSources(cmd *cobra.Command, args []string, toComplete string) ([]st
 
 func completeProfiles(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath)
+	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -185,7 +185,7 @@ func completeScripts(cmd *cobra.Command, args []string, toComplete string) ([]st
 	}
 
 	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath)
+	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -213,7 +213,7 @@ func completeScripts(cmd *cobra.Command, args []string, toComplete string) ([]st
 }
 
 func completeOrphanedFiles(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	env, err := newEnv(cmd)
+	env, err := newEnv(cmd, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -253,7 +253,7 @@ func completeSourceDirs(cmd *cobra.Command, args []string, toComplete string) ([
 	}
 
 	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath)
+	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}

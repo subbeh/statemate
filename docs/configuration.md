@@ -111,7 +111,8 @@ age:
 for decryption. Alternatively `identity_command` runs a command that prints the
 key on stdout, which is useful when the key lives in a password manager rather
 than on disk. If both are set, `identity_command` wins. Its output must be the
-bare `AGE-SECRET-KEY-…` line, without the comments `age-keygen` writes.
+bare `AGE-SECRET-KEY-…` line, without the comments `age-keygen` writes. It runs
+at most once per command, and only when there is something to decrypt.
 
 `recipients` are the public keys (`age1…`) files are encrypted *to*. Include every
 key that needs to read them. SSH keys are not supported as recipients.

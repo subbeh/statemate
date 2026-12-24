@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `identity_command` runs at most once per command, and only when there is something to decrypt. Most commands ran it twice, even with nothing to decrypt, and `mate apply` with a `#before` script three times
+- Shell completion never runs `identity_command`, so Tab does not open a password prompt. Encrypted files, which it cannot compare without the key, are always offered
+- `mate apply` needs the age identity only when the run has something to decrypt, so a machine without the key can apply the sources that do not need it
+- An invalid key in `age.recipients` stops commands that encrypt nothing too, such as `mate status`
 - **Breaking:** the path given to `mate apply`, `mate status` and `mate diff` is an ordinary path, as for `mate edit`: absolute, under `~`, or relative to the current directory, and otherwise relative to the source directory. A bare name such as `app.conf`, or part of a path such as `app/app.conf`, no longer matches files elsewhere; the error lists the paths you may have meant. Scripts that pass a name need the path instead
 - A path to a source's own directory covers its files, also as an absolute path. `mate apply` then says that `--source` would run the source's scripts and packages too
 - `mate status` with a path or `--source` lists the orphans that `mate apply --clean` removes for it. With `--source` it listed none
@@ -20,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- When the age identity fails to load, an `#enc` include says why. It claimed that no age identity was configured
 - `mate delete` and `mate rename` of a file for another profile leave a target alone that mate never deployed. A file you wrote there by hand was deleted or renamed
 - `mate apply`, `mate status` and `mate diff` accept `./file`, `../file` and a directory with a trailing slash, as shell completion writes it. They answered `no files match`
 - `mate clean` accepts a path relative to the current directory. It answered `not an orphan`

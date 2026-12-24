@@ -150,7 +150,7 @@ func TestIdentityThatFailsToLoad(t *testing.T) {
 	files["app/secret.conf#enc"] = "ciphertext\n"
 	newRepo(t, files)
 	_, err := newPlan(t).Changes(false)
-	if err == nil || !strings.Contains(err.Error(), "secret.conf#enc is #enc, but the age identity failed to load") ||
+	if err == nil || !strings.Contains(err.Error(), "secret.conf#enc: the age identity failed to load") ||
 		!strings.Contains(err.Error(), "missing-key.txt") {
 		t.Errorf("got %v, want the identity's load error naming the #enc file", err)
 	}

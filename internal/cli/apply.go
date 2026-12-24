@@ -134,7 +134,7 @@ func fetchMissingSecrets(cfg *config.Config, mgr *secrets.Manager, enc *encrypt.
 
 	var decryptFn func([]byte) ([]byte, error)
 	var ctxOpts []template.ContextOption
-	if enc != nil && enc.CanDecrypt() {
+	if enc.CanDecrypt() {
 		decryptFn = enc.Decrypt
 		ctxOpts = append(ctxOpts, template.WithDecrypt(enc.Decrypt))
 	}
@@ -149,6 +149,10 @@ func fetchMissingSecrets(cfg *config.Config, mgr *secrets.Manager, enc *encrypt.
 		return nil
 	}
 
+	// Otherwise the cache reads as empty, and every secret as missing.
+	if err := enc.LoadIdentity(); err != nil {
+		return fmt.Errorf("reading the secrets cache: %w", err)
+	}
 	cached := mgr.ListCached()
 	var missing []secrets.FetchItem
 	for _, item := range items {

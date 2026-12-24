@@ -26,17 +26,14 @@ type Env struct {
 	Chain []string
 	// SourcePaths are the absolute directories of the profile's sources.
 	SourcePaths []string
-	// Enc is nil without an age block, or when the identity fails to load.
+	// Enc is nil without an age block. It loads the identity when something first
+	// has to be decrypted, so a run without #enc files works without the key.
 	Enc *encrypt.AgeEncryptor
 	// Secrets is nil when the cache location cannot be resolved.
 	Secrets *secrets.Manager
 	TmplCtx *template.Context
 	Scanner *source.Scanner
 
-	// encErr is why the configured identity failed to load. It is reported only
-	// when something has to decrypt, so a repository without #enc files still
-	// works without its key.
-	encErr error
 	// cfgPath is what NewEnv loaded, for Reload.
 	cfgPath string
 }
@@ -71,8 +68,9 @@ func FromConfig(cfg *config.Config, profileName string) (*Env, error) {
 		SourcePaths: cfg.ResolveSourcePaths(profile.ResolveSources(cfg, profileName)),
 		TmplCtx:     &template.Context{},
 	}
-	if cfg.Age != nil {
-		e.Enc, e.encErr = encrypt.NewAgeEncryptor(cfg.Age.Identity, cfg.Age.IdentityCommand, cfg.Age.Recipients)
+	var err error
+	if e.Enc, err = cfg.Encryptor(); err != nil {
+		return nil, fmt.Errorf("invalid age config: %w", err)
 	}
 	if mgr, err := secrets.NewManager(e.Enc, cfg.SecretsCache); err == nil {
 		e.Secrets = mgr
@@ -89,7 +87,7 @@ func FromConfig(cfg *config.Config, profileName string) (*Env, error) {
 // context, since #before scripts may write var_files. The identity is kept:
 // loading it again could prompt a second time.
 func (e *Env) Reload() error {
-	cfg, err := config.Load(e.cfgPath)
+	cfg, err := config.Load(e.cfgPath, config.KeepIdentity(e.Config))
 	if err != nil {
 		return fmt.Errorf("reloading config: %w", err)
 	}
@@ -99,14 +97,11 @@ func (e *Env) Reload() error {
 
 func (e *Env) newTemplateContext() error {
 	var ctxOpts []template.ContextOption
-	if e.Enc != nil && e.Enc.CanDecrypt() {
+	if e.Enc.CanDecrypt() {
 		ctxOpts = append(ctxOpts, template.WithDecrypt(e.Enc.Decrypt))
 	}
 	tmplCtx, err := template.NewContext(e.Config, e.Profile, ctxOpts...)
 	if err != nil {
-		if e.encErr != nil {
-			return fmt.Errorf("creating template context: %w (the age identity failed to load: %v)", err, e.encErr)
-		}
 		return fmt.Errorf("creating template context: %w", err)
 	}
 	if e.Secrets != nil {
@@ -119,19 +114,10 @@ func (e *Env) newTemplateContext() error {
 
 func (e *Env) lookupSecret(item, typ, field string) (string, error) {
 	v, err := e.Secrets.Get(secrets.CacheKey{Provider: "bitwarden", Item: item, Type: typ, Field: field})
-	if e.encErr != nil && errors.Is(err, secrets.ErrNoIdentity) {
-		return "", fmt.Errorf("reading the secrets cache: the age identity failed to load: %w", e.encErr)
+	if errors.Is(err, secrets.ErrNoIdentity) && e.Config.Skips("the secrets cache", config.ErrNoIdentity) {
+		return "", nil
 	}
 	return v, err
-}
-
-// CheckDecrypt reports why content cannot be decrypted, if the configured
-// identity failed to load.
-func (e *Env) CheckDecrypt() error {
-	if e.encErr != nil {
-		return fmt.Errorf("the age identity failed to load: %w", e.encErr)
-	}
-	return nil
 }
 
 // DirConfigRenderer renders a source's .mate.yaml with tmplCtx. Everything that
@@ -219,19 +205,22 @@ func (p *Plan) Close() error {
 // Changes compares the entries with their targets and the state database.
 // With sudo it asks for sudo first, so targets that need it are compared too.
 func (p *Plan) Changes(sudo bool) (*target.ComputeResult, error) {
-	if p.env.encErr != nil {
-		// Otherwise the entry fails as if no identity were configured at all.
-		for _, e := range p.Tree.Files() {
-			if e.Attrs.Encrypted && !e.Attrs.Symlink {
-				return nil, fmt.Errorf("%s is #enc, but %w", e.SourcePath, p.env.CheckDecrypt())
-			}
-		}
-	}
+	return p.compute(target.ComputeOpts{Sudo: sudo})
+}
+
+// Pending is Changes for shell completion: an entry that cannot be rendered, such
+// as an #enc one without its identity, counts as changed instead of failing.
+func (p *Plan) Pending() (*target.ComputeResult, error) {
+	return p.compute(target.ComputeOpts{Unrendered: true})
+}
+
+func (p *Plan) compute(opts target.ComputeOpts) (*target.ComputeResult, error) {
 	db, err := p.DB()
 	if err != nil {
 		return nil, err
 	}
-	res, err := target.ComputeChanges(p.Tree, db, target.ComputeOpts{TmplCtx: p.env.TmplCtx, Enc: p.env.Enc, Sudo: sudo})
+	opts.TmplCtx, opts.Enc = p.env.TmplCtx, p.env.Enc
+	res, err := target.ComputeChanges(p.Tree, db, opts)
 	if err != nil {
 		return nil, fmt.Errorf("computing changes: %w", err)
 	}
