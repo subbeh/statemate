@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Post-quantum age keys, which `age-keygen` 1.4 creates by default, work in `age.recipients`, as an inline `identity` and from `identity_command`. They were rejected. Mixing them with classic keys in `recipients` is an error that says so
+- The secrets cache can be written when the `identity` file holds both a classic and a post-quantum key
+- `identity_command` may print a whole `age-keygen` file, comments included, or several keys. Only a single bare key worked
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

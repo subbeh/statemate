@@ -143,6 +143,9 @@ The pattern ends in `*` because `#enc` need not be the last attribute
 (`settings.json#enc#import`). Tools that use git's diff machinery, such as
 lazygit and tig, pick this up too.
 
+If age warns about "a future quantum computer" here, the file is encrypted to a
+classic key. See [Changing keys](encryption.md#changing-keys).
+
 ## Diffs with an external tool
 
 `diff_tool` in `mate.yaml` replaces the built-in `diff -u`:

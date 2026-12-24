@@ -21,8 +21,14 @@ age-keygen -o ~/.config/statemate/key.txt
 chmod 600 ~/.config/statemate/key.txt
 ```
 
-`age-keygen` prints the public key, which looks like `age1ql3z7hjy54…`. The file
-holds the private key, `AGE-SECRET-KEY-1…`.
+`age-keygen` prints the public key, which looks like `age1pq1…` and is about 2000
+characters long. The file holds the private key, `AGE-SECRET-KEY-PQ-1…`, and the
+public key in a comment.
+
+These are post-quantum keys, the default in age 1.4. Classic keys, from an older
+`age-keygen` or from `age-keygen -pq=false`, keep working. They look like
+`age1ql3z7…` and `AGE-SECRET-KEY-1…`. See [Changing keys](#changing-keys) to
+replace one.
 
 The `age-keygen` command comes with age (`brew install age`, `pacman -S age`).
 statemate itself has age built in and does not need the `age` binary.
@@ -34,7 +40,7 @@ statemate itself has age built in and does not need the `age` binary.
 age:
   identity: "~/.config/statemate/key.txt"
   recipients:
-    - age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+    - age1pq1…        # the whole public key, on one line
 ```
 
 - `recipients` is what files are encrypted *to*. Public keys are safe to commit.
@@ -62,11 +68,11 @@ on demand with `identity_command`:
 ```yaml
 age:
   identity_command: "rbw get statemate --field age-key"
-  recipients: [age1ql3z7hjy54…]
+  recipients: [age1pq1…]
 ```
 
-The command must print only the `AGE-SECRET-KEY-1…` line. `cat`-ing the file
-`age-keygen` wrote does not work, because that file also contains comment lines.
+The command must print the `AGE-SECRET-KEY-…` line. The comment lines of the file
+`age-keygen` wrote may be there too.
 
 It runs only when there is something to decrypt, such as an `#enc` file or the
 secrets cache, and once per command. Only `mate init` can run it more often, as it
@@ -121,7 +127,56 @@ adding a key, re-encrypt existing files for the new machine to read them:
 mate decrypt path/to/file#enc && mate encrypt path/to/file
 ```
 
+The keys must all be post-quantum or all classic: age refuses to mix them, so
+statemate reports such a list as an error.
+
 One shared key, kept in a password manager, avoids that bookkeeping.
+
+### Changing keys
+
+The `age` command may print this for a file encrypted to a classic key, for
+example through the [git diff filter](tips.md#readable-diffs-for-encrypted-files):
+
+```text
+age: warning: the encrypted file could be decrypted by a future quantum computer
+```
+
+The warning is harmless: the file still decrypts. It goes away once the file is
+encrypted to a post-quantum key. To replace a key, for this or any other reason:
+
+1. Commit or set aside other changes, then create the new key and add it to the
+   key file, next to the old one:
+
+    ```bash
+    age-keygen -o ~/new-key.txt
+    cat ~/new-key.txt >> ~/.config/statemate/key.txt
+    ```
+
+    With `identity_command`, put the old key and the new one in a file instead, and
+    export `STATEMATE_KEY_FILE` with its path until step 4.
+
+2. In `mate.yaml`, replace the old key under `recipients`. Going from classic to
+   post-quantum, replace all of them at once.
+
+3. Re-encrypt every `#enc` file, from the root of the repository, in bash or zsh:
+
+    ```bash
+    git ls-files -z '*#enc*' | while IFS= read -r -d '' f; do
+      mate decrypt "$f" </dev/null && mate encrypt "${f/\#enc/}" </dev/null
+    done
+    ```
+
+    `#enc` moves to the end of a name that has other attributes after it. If a file
+    fails, fix that before you commit, so that no plaintext is committed.
+
+4. Back up the new key as in [step 3](#3-back-up-the-private-key) above and put it on
+   your other machines. Then remove the old key from the key file, or have
+   `identity_command` print the new one, and delete the temporary copies. The next
+   `mate secrets update` replaces a secrets cache that the new key cannot read.
+
+Keep the old key somewhere safe to read old commits. Changing keys does not protect
+what is already in git history: anyone with the old key can still decrypt it, so if
+that key leaked, change the secrets themselves too.
 
 ## 5. Secrets from Bitwarden
 
