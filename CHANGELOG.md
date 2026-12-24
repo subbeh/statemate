@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `#after#tmpl` scripts, and template scripts run by a hook, see the values a `#before` script wrote to a `var_files` file in the same `mate apply`. They rendered with the values from before it ran, while templated files already got the new ones
+- `mate packages list`, `mate status` and the install prompts always list package managers in the same order: brew, pacman, aur, uv, npm. The order changed from run to run
+
 ## [0.8.0] - 2026-12-18
 
 ### Added

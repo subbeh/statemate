@@ -264,7 +264,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 			if err := env.Reload(); err != nil {
 				return err
 			}
-			cfg, tmplCtx = env.Config, env.TmplCtx
+			cfg = env.Config
 		}
 	}
 

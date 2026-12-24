@@ -68,6 +68,7 @@ func FromConfig(cfg *config.Config, profileName string) (*Env, error) {
 		Profile:     profileName,
 		Chain:       profile.InheritanceChain(cfg, profileName),
 		SourcePaths: cfg.ResolveSourcePaths(profile.ResolveSources(cfg, profileName)),
+		TmplCtx:     &template.Context{},
 	}
 	if cfg.Age != nil {
 		e.Enc, e.encErr = encrypt.NewAgeEncryptor(cfg.Age.Identity, cfg.Age.IdentityCommand, cfg.Age.Recipients)
@@ -110,7 +111,8 @@ func (e *Env) newTemplateContext() error {
 	if e.Secrets != nil {
 		tmplCtx.SecretLookup = e.lookupSecret
 	}
-	e.TmplCtx = tmplCtx
+	// In place, so whatever already holds the context sees a Reload too.
+	*e.TmplCtx = *tmplCtx
 	return nil
 }
 
