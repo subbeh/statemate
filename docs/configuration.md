@@ -161,7 +161,7 @@ Quote the value: an unquoted `{` starts a YAML map. Any string containing `{{` i
 rendered, including list items and nested keys, and so are the values from
 `include`, `var_files` and profile `variables`. All the
 [template functions](templates.md#functions) and variables such as `.OS` and
-`.Hostname` are available, except `bitwarden`. `.Vars` holds the unrendered
+`.Hostname` are available, except `bitwarden` and `secret`. `.Vars` holds the unrendered
 values, so one templated variable cannot use another's result.
 
 Variables render whenever templates do, which is most commands, so keep commands
@@ -214,8 +214,8 @@ machine does not have are skipped with a note.
 | `perm` | Octal mode, `600` by default |
 | `profile` | Only write it under this profile, or one that extends it |
 
-The templates see what [every template](templates.md) does, but `bitwarden`
-reads the vault directly instead of the secrets cache, which is encrypted with
+The templates see what [every template](templates.md) does, but `bitwarden` and
+`secret` read the vault directly instead of the secrets cache, which is encrypted with
 the age key that may be the very file being written. If nobody is logged in to
 Bitwarden, `mate init` runs `bw login` first. `#enc` var_files and includes are
 skipped with a note while there is no age key to decrypt them.
@@ -490,8 +490,8 @@ include:
 Included packages count as this source's packages. Included variables apply to
 every template while the source is active, this `.mate.yaml` included, and win
 over profile variables of the same name. While statemate reads the `include` list,
-variables from the include are still unset and `bitwarden` returns an empty
-string, so a template that loops over an included variable must tolerate it being
+variables from the include are still unset and `bitwarden` and `secret` return an
+empty string, so a template that loops over an included variable must tolerate it being
 empty. `#enc` is not supported here. An included file inside the source is
 deployed like any other file unless it is listed under `ignore`.
 

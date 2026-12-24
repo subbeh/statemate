@@ -106,8 +106,8 @@ func (b *bootstrap) load() error {
 	if err != nil {
 		return err
 	}
-	env.TmplCtx.SecretLookup = func(item, typ, field string) (string, error) {
-		return b.secrets.GetLive(secrets.CacheKey{Provider: "bitwarden", Item: item, Type: typ, Field: field})
+	env.TmplCtx.SecretLookup = func(provider, item, typ, field string) (string, error) {
+		return b.secrets.GetLive(secrets.CacheKey{Provider: provider, Item: item, Type: typ, Field: field})
 	}
 	b.env = env
 	return nil

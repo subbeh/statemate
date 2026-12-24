@@ -102,13 +102,13 @@ mate init
 
 # 5. Fetch secrets, check, then apply
 mate profile
-mate secrets update          # skip if you don't use Bitwarden references
+mate secrets update          # skip if no template uses a secret
 mate status
 mate apply
 ```
 
 `mate status` only reads the secrets cache, so fetching first matters when a
-source's `.mate.yaml` uses `bitwarden`, which would otherwise fail to render.
+source's `.mate.yaml` uses a secret, which would otherwise fail to render.
 `mate apply` fetches missing secrets itself.
 
 Step 2 assumes the key is stored as a custom field `age-key` on a Bitwarden
@@ -132,8 +132,8 @@ profile: work
 
 The first `mate apply` on a new machine is the biggest it will ever be:
 
-1. **Secrets** referenced by templates are fetched from Bitwarden. You are asked
-   for your master password if the vault is locked.
+1. **Secrets** referenced by templates are fetched from your password manager.
+   You are asked for your Bitwarden master password if that vault is locked.
 2. **Conflicts** are asked about. Any target that already exists with different
    content, such as the default `~/.zshrc` the OS ships, is one, because there is
    no record of which side is newer. Answer `[d]` to compare and `[o]` to

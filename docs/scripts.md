@@ -126,8 +126,8 @@ and runs the `after` ones:
 
 They run on every `mate init` and the runs are not recorded, so make them safe to
 repeat. The prompt is the one below without `[s]kip`. A script that fails stops
-`mate init`. In a `#tmpl` one, `bitwarden` reads the vault directly rather than
-the secrets cache.
+`mate init`. In a `#tmpl` one, `bitwarden` and `secret` read the vault directly
+rather than the secrets cache.
 
 ## Timing
 

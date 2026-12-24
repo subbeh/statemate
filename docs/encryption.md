@@ -225,6 +225,9 @@ github.com:
   oauth_token: {{ bitwarden "github.com" "field" "gh-cli-token" }}
 ```
 
+For another password manager, see
+[Other password managers](secrets.md#other-password-managers).
+
 You need the [Bitwarden CLI](https://bitwarden.com/help/cli/) (`bw`), logged in
 once:
 

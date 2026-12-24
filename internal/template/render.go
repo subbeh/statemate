@@ -68,6 +68,12 @@ func MateFuncNames() []string {
 }
 
 func mateFuncs(ctx *Context) template.FuncMap {
+	secret := func(provider, item, typ, field string) (string, error) {
+		if ctx.SecretLookup == nil {
+			return "", fmt.Errorf("secrets not configured (run 'mate secrets update')")
+		}
+		return ctx.SecretLookup(provider, item, typ, field)
+	}
 	return template.FuncMap{
 		"env": func(name string) string {
 			return ctx.Env[name]
@@ -98,16 +104,13 @@ func mateFuncs(ctx *Context) template.FuncMap {
 			return string(decoded), nil
 		},
 		"bitwarden": func(item, typ, field string) (string, error) {
-			if ctx.SecretLookup == nil {
-				return "", fmt.Errorf("secrets not configured (run 'mate secrets update')")
-			}
-			return ctx.SecretLookup(item, typ, field)
+			return secret("bitwarden", item, typ, field)
 		},
 		"bitwardenAttachment": func(item, filename string) (string, error) {
-			if ctx.SecretLookup == nil {
-				return "", fmt.Errorf("secrets not configured (run 'mate secrets update')")
-			}
-			return ctx.SecretLookup(item, "attachment", filename)
+			return secret("bitwarden", item, "attachment", filename)
+		},
+		"secret": func(command string) (string, error) {
+			return secret("command", command, "", "")
 		},
 		"indent": util.IndentLines,
 	}

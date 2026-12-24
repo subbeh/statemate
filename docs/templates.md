@@ -113,6 +113,7 @@ These take precedence over sprig where a name collides.
 |----------|-------------|
 | `bitwarden <item> <type> <field>` | Fetch a secret from the cache — see [Secrets](secrets.md) |
 | `bitwardenAttachment <item> <filename>` | Shorthand for an attachment secret |
+| `secret <command>` | The output of a password manager's command, from the same cache — see [Other password managers](secrets.md#other-password-managers) |
 | `env <name>` | Environment variable, read from the rendering context |
 | `var <name>` | Variable by name, for keys that are not valid identifiers |
 | `cmd <command>` | Run a shell command and return its trimmed output |
