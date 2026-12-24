@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `apt` is a package manager, for Debian and Ubuntu. Without brew, a bare name such as `- ripgrep` is now installed there with `apt-get`, where it was ignored. `- fd: [brew, apt: fd-find]` gives a package its name in apt. `mate packages apply --prune` never removes an apt package
+
 ### Fixed
 - Post-quantum age keys, which `age-keygen` 1.4 creates by default, work in `age.recipients`, as an inline `identity` and from `identity_command`. They were rejected. Mixing them with classic keys in `recipients` is an error that says so
 - The secrets cache can be written when the `identity` file holds both a classic and a post-quantum key

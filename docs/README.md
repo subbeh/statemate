@@ -25,7 +25,7 @@ makes it so.
   variables, and packages per machine.
 - **Templates and secrets.** Go templates with sprig, age encryption, and
   Bitwarden references cached locally.
-- **Packages.** Homebrew, pacman, and the AUR, declared next to the config they
+- **Packages.** Homebrew, pacman, the AUR, and apt, declared next to the config they
   belong to.
 - **Scripts and hooks.** Run setup once, on a schedule, or when particular files
   change.
@@ -61,7 +61,7 @@ makes it so.
 | [Secrets](secrets.md) | Bitwarden references and the encrypted cache |
 | [Scripts](scripts.md) | Lifecycle scripts, frequency, timing |
 | [Hooks](hooks.md) | Commands run when files matching a pattern change |
-| [Packages](packages.md) | Declarative packages across brew, pacman, and the AUR |
+| [Packages](packages.md) | Declarative packages across brew, pacman, the AUR, and apt |
 | [Command Reference](commands/mate.md) | Every command and flag |
 
 ## Quick reference
