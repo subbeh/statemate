@@ -15,7 +15,7 @@ mate edit ~/.zshrc                 # opens zsh/.zshrc in the repository
 mate edit ~/.ssh/config            # decrypts, opens, re-encrypts on save
 ```
 
-If you edited the target anyway, `mate apply` stops at the conflict and offers
+If you edited the target anyway, `mate apply` asks about the conflict and offers
 `[i]mport`, which copies your edit back into the source.
 
 ## Shell

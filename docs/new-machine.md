@@ -75,7 +75,8 @@ then runs a plain `git clone` of the URL you gave, which can ask for them.
 `--dir`, registers it, installs packages, runs scripts and applies. It does not
 pin a profile, keeps files that `init:` lists and already exist unless you add
 `--force`, and still asks about a target that conflicts. Without a terminal, such
-a conflict stops the apply, and having to log in to Bitwarden stops `mate init`.
+a target is left alone and `mate init` fails at the end, naming it; having to log
+in to Bitwarden stops `mate init`.
 
 ## By hand
 
@@ -133,11 +134,12 @@ The first `mate apply` on a new machine is the biggest it will ever be:
 
 1. **Secrets** referenced by templates are fetched from Bitwarden. You are asked
    for your master password if the vault is locked.
-2. **`#before` scripts** marked `#once` run, each confirmed first.
-3. **Files** are written. Any target that already exists with different content,
-   such as the default `~/.zshrc` the OS ships, is a conflict, because there is
+2. **Conflicts** are asked about. Any target that already exists with different
+   content, such as the default `~/.zshrc` the OS ships, is one, because there is
    no record of which side is newer. Answer `[d]` to compare and `[o]` to
    overwrite.
+3. **`#before` scripts** marked `#once` run, each confirmed first, and then the
+   **files** are written.
 4. **Packages** missing on this machine are offered for install, one
    confirmation per package manager.
 5. **Hooks** triggered by the written files run.
@@ -161,5 +163,5 @@ prompts.
 Without a terminal, for example in CI or under `ssh host 'mate apply'`, the
 apply stops at its confirmation of the pending file changes. Pass `--noconfirm`
 to skip it; scripts, hooks and package installs are then skipped with a warning,
-and conflicts stop the apply. Pass `--force` or `--no-scripts` to decide
+and conflicts are left alone and fail the apply at the end. Pass `--force` or `--no-scripts` to decide
 explicitly.

@@ -16,14 +16,7 @@ import (
 func TestApply_HookNotRunStaysPending(t *testing.T) {
 	r := newHookRepo(t, "sources: [app]\n")
 
-	origConfirm := noConfirm
-	noConfirm = true
-	defer func() { noConfirm = origConfirm }()
-	cmd := &cobra.Command{Use: "apply", RunE: runApply}
-	cmd.Flags().String("config", "", "")
-	cmd.Flags().String("profile", "", "")
-	addScopeFlag(cmd)
-	if err := runApply(cmd, nil); err != nil {
+	if err := r.applyWith(t, nil, "", applyOptions{noConfirm: true}); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	if r.ran("app-own") {

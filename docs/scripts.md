@@ -221,7 +221,8 @@ shebang, or `sh` if it has none, so forgetting `chmod +x` is not fatal. That
 fallback takes the shebang's program name only: write `#!/usr/bin/env bash` and
 use `set -e` in the script, not `#!/bin/bash -e`.
 
-A failing script aborts the apply.
+A failing script stops the apply. Files already written stay, and their hooks are
+offered by the next one.
 
 ### Environment
 

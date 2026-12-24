@@ -77,8 +77,8 @@ For a file with **no** record, such as on a new machine or after `mate add`:
 | different | conflict | `!` |
 
 A **conflict** means the target changed without statemate's knowledge, so
-overwriting it would destroy work. `mate apply` stops and asks, with a single
-keypress:
+overwriting it would destroy work. `mate apply` asks about every conflict before
+it runs a script or writes a file, with a single keypress:
 
 ```
 Conflict: /home/you/.zshrc
@@ -87,13 +87,16 @@ Conflict: /home/you/.zshrc
 ```
 
 `[i]mport` copies the target's content back into the source. It is not offered for
-`#tmpl` files, whose source is not the deployed content, or `#link` files; the
-prompt says so and where to make the change instead. `[d]iff` shows the
-difference and asks again. For files where importing is always the right answer,
+`#tmpl` files, whose source is not the deployed content, `#link` files, or
+`generate:` entries; the prompt says so and where to make the change instead.
+`[d]iff` shows the difference and asks again. `[a]bort` ends the apply with
+nothing changed. For files where importing is always the right answer,
 mark them [`#import`](attributes.md#import) and statemate stops asking.
 
 `mate apply --force` overwrites every conflict without asking, and keeps no
-backup. `--dry-run` still asks, so you can look at the diffs.
+backup. `--dry-run` lists conflicts with `!` and does not ask; `mate diff` shows
+what differs. Without a terminal to ask on, conflicts are left alone, the rest is
+applied, and the apply fails at the end, naming them.
 
 A mode difference counts as a change for files with a
 [`#perm:`](attributes.md#perm600) attribute (or a `perm` default): the file shows
@@ -155,16 +158,20 @@ attribute in their filename.
 3. Scan sources, filter by profile, and refuse if two files claim one target
 4. Narrow to any `--source` or path scope, and validate the hooks declared in
    sources
-5. Run `#before` [scripts](scripts.md), then reload config (a script may have
-   generated a var_file)
-6. Write directories and files: create, modify, import, or prompt on conflict
-7. Prompt for missing [packages](packages.md) (skipped for a path scope)
-8. Run the hooks that the written files triggered
-9. Run `#after` scripts
+5. List the changes and ask to proceed, then ask about each conflict
+6. Run `#before` [scripts](scripts.md), then reload config (a script may have
+   generated a var_file). A conflict this causes is asked about now
+7. Write directories and files: create, modify or import
+8. Prompt for missing [packages](packages.md) (skipped for a path scope)
+9. Run the hooks that the written files triggered
+10. Run `#after` scripts
 
-A config mistake caught in steps 1–4 stops the run before any script runs or any
-file is written.
+A config mistake caught in steps 1–4, or an abort in step 5, stops the run before
+any script runs or any file is written. A failure in steps 6–10 stops it there:
+files already written stay, their hooks stay pending for the next apply, and the
+summary and every problem so far are still printed. A failed hook does not stop
+the run.
 
-Pending changes are computed *once*, before step 5, so an `#onchange` script sees
+The changes scripts see are computed *once*, before step 6, so an `#onchange` script sees
 the same set whether it runs before or after — by the time files are written there
 are no pending changes left to observe.

@@ -56,12 +56,18 @@ not stop the others, but the apply exits non-zero. A hook that did not run, or
 failed, stays pending and is offered again on the next apply; [n]o settles it.
 See 'mate hooks'.
 
+Any other step that fails stops the apply. The files written until then stay,
+their hooks stay pending, and the next apply goes on from there.
+
 Missing secrets are fetched before anything is written, and missing packages
 are offered for install after the files are written.
 
 A target changed outside mate is a conflict, and is confirmed on its own:
-[o]verwrite, [i]mport into the source, [s]kip, [d]iff, or [a]bort. --force
-overwrites without asking; --dry-run still asks.
+[o]verwrite, [i]mport into the source, [s]kip, [d]iff, or [a]bort. These
+questions come before any script runs or file is written, so [a]bort changes
+nothing. --force overwrites without asking, and --dry-run only lists conflicts.
+Without a terminal to ask on, a conflict is left alone and the rest is applied,
+but the apply exits non-zero.
 
 A file marked '#import' is not prompted about when only its target changed: the
 target is treated as authoritative and copied back into the source. Use it for

@@ -310,8 +310,7 @@ func offerApply(cmd *cobra.Command, cfgPath string) error {
 	if err := cmd.Flags().Set("config", cfgPath); err != nil {
 		return err
 	}
-	assumeYes = initYes
-	return runApply(cmd, nil)
+	return applyWith(cmd, nil, applyOptions{yes: initYes})
 }
 
 // warnMisplacedInit names each init: that mate init ignores.
