@@ -62,6 +62,11 @@ their hooks stay pending, and the next apply goes on from there.
 Missing secrets are fetched before anything is written, and missing packages
 are offered for install after the files are written.
 
+#before scripts may change variables or source files, so the sources are read
+again after them. Changes that were not listed before are then listed, with the
+same question: [n]o leaves them for the next apply and goes on with the rest.
+--clean removes only the orphans listed at the start.
+
 A target changed outside mate is a conflict, and is confirmed on its own:
 [o]verwrite, [i]mport into the source, [s]kip, [d]iff, or [a]bort. These
 questions come before any script runs or file is written, so [a]bort changes

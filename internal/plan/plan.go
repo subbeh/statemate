@@ -178,6 +178,16 @@ func (e *Env) Plan() (*Plan, error) {
 	return &Plan{Tree: tree, env: e}, nil
 }
 
+// Rescan reads the sources again, dropping what the plan was narrowed to.
+func (p *Plan) Rescan() error {
+	fresh, err := p.env.Plan()
+	if err != nil {
+		return err
+	}
+	p.Tree = fresh.Tree
+	return nil
+}
+
 // DB opens the state database on first use.
 func (p *Plan) DB() (*state.DB, error) {
 	if p.db == nil {

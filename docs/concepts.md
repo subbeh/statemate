@@ -159,8 +159,10 @@ attribute in their filename.
 4. Narrow to any `--source` or path scope, and validate the hooks declared in
    sources
 5. List the changes and ask to proceed, then ask about each conflict
-6. Run `#before` [scripts](scripts.md), then reload config (a script may have
-   generated a var_file). A conflict this causes is asked about now
+6. Run `#before` [scripts](scripts.md), then read the config and sources again,
+   since a script may have generated a var_file or a source file. Changes that
+   were not listed in step 5 are listed and asked about now: `n` leaves them for
+   the next apply and goes on with the ones you confirmed
 7. Write directories and files: create, modify or import
 8. Prompt for missing [packages](packages.md) (skipped for a path scope)
 9. Run the hooks that the written files triggered
@@ -172,6 +174,6 @@ files already written stay, their hooks stay pending for the next apply, and the
 summary and every problem so far are still printed. A failed hook does not stop
 the run.
 
-The changes scripts see are computed *once*, before step 6, so an `#onchange` script sees
-the same set whether it runs before or after — by the time files are written there
-are no pending changes left to observe.
+An `#onchange` script sees the changes from step 5 whether it runs before or
+after — by the time files are written there are no pending changes left to
+observe. One that runs after also sees those that step 6 added.
