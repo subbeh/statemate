@@ -12,11 +12,11 @@ import (
 
 // PackageManagers are the manager names a package may list. The packages package
 // implements them; they are named here so a typo fails while parsing.
-var PackageManagers = []string{"brew", "pacman", "aur", "apt", "uv", "npm", "cargo"}
+var PackageManagers = []string{"brew", "pacman", "aur", "apt", "dnf", "uv", "npm", "cargo"}
 
 // PackageList declares packages, one per item: a bare name for the system
-// manager (brew, else pacman, else apt), or a name with exactly the managers it is
-// installed with.
+// manager (brew, else pacman, else apt, else dnf), or a name with exactly the
+// managers it is installed with.
 type PackageList []Package
 
 type Package struct {

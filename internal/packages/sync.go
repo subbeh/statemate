@@ -318,6 +318,7 @@ func getPrimaryManager(aurHelper string) string {
 		NewBrewManager(),
 		NewPacmanManager(),
 		NewAptManager(),
+		NewDnfManager(),
 	}
 
 	for _, m := range managers {

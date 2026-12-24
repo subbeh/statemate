@@ -18,7 +18,7 @@ relying on a cell. Corrections are welcome.
 | App rewrites its own config | flows back to the repository automatically with [`#import`](attributes.md#import) | `chezmoi re-add`, by hand, not for templates | shows in `git status` | edits the repository directly | edits the repository directly |
 | Scripts | once, on change, always, daily, weekly, monthly; before or after | once, on change, always; before or after | one bootstrap script, command hooks | no | `shell` steps |
 | Commands when matching files change | [hooks](hooks.md) by glob | `run_onchange_` script with a hash of the file | no | no | no |
-| Packages | [declared](packages.md): brew, pacman, AUR, apt | via scripts | via bootstrap | no | via plugins |
+| Packages | [declared](packages.md): brew, pacman, AUR, apt, dnf | via scripts | via bootstrap | no | via plugins |
 | Files outside home | [`/etc` and friends](system-files.md), sudo, owner and group | another destination directory, no sudo or ownership | home only | any target directory, sudo yourself | any path |
 | Files removed from the repository | reported as orphans, removed by `mate clean` | left in place, unless `.chezmoiremove` or `exact_` | removed with the file | `stow -D` removes links | `clean` removes dead links |
 
