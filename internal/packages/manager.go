@@ -141,6 +141,8 @@ func GetManager(name string, aurHelper string) (Manager, error) {
 		return NewPacmanManager(), nil
 	case "aur":
 		return NewAURManager(aurHelper), nil
+	case "apt":
+		return NewAptManager(), nil
 	case "uv":
 		return NewUVManager(), nil
 	case "npm":
@@ -157,6 +159,7 @@ func GetAvailableManagersWithHelper(aurHelper string) []Manager {
 		NewBrewManager(),
 		NewPacmanManager(),
 		NewAURManager(aurHelper),
+		NewAptManager(),
 		NewUVManager(),
 		NewNPMManager(),
 		NewCargoManager(),

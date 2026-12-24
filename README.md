@@ -26,7 +26,7 @@ See the [comparison](docs/comparison.md) with chezmoi, yadm, GNU Stow and dotbot
 - **Templates** — Go templates with the sprig function library
 - **Encryption** — age encryption for sensitive files
 - **Secrets** — Bitwarden references resolved from an encrypted cache
-- **Packages** — declarative package management (brew, pacman, AUR, uv tools, npm globals, cargo installs)
+- **Packages** — declarative package management (brew, pacman, AUR, apt, uv tools, npm globals, cargo installs)
 - **Scripts and hooks** — run setup once, on a schedule, or when matching files change
 - **System files** — manage `/etc` with ownership and sudo handled for you
 
@@ -100,7 +100,7 @@ built from [`docs/`](docs/README.md):
 | [Secrets](docs/secrets.md) | Bitwarden references and the encrypted cache |
 | [Scripts](docs/scripts.md) | Lifecycle scripts, frequency, timing |
 | [Hooks](docs/hooks.md) | Commands run when files matching a pattern change |
-| [Packages](docs/packages.md) | Declarative packages across brew, pacman, the AUR, and uv |
+| [Packages](docs/packages.md) | Declarative packages across brew, pacman, the AUR, apt, and uv |
 | [Command Reference](docs/commands/mate.md) | Every command and flag |
 
 `mate <command> --help` gives the same reference in the terminal.

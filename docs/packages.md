@@ -7,6 +7,7 @@ sorted by name:
 ```yaml
 packages:
   - claude-code: [npm: "@anthropic-ai/claude-code"]  # npm install -g @anthropic-ai/claude-code
+  - fd: [brew, apt: fd-find]         # brew fd, apt fd-find
   - gh: [brew, pacman: github-cli]   # brew gh, pacman github-cli
   - gnu-sed: brew                    # brew only
   - paru: aur                        # the AUR only
@@ -17,7 +18,7 @@ packages:
 ```
 
 - **A bare name** goes to the system manager: brew if it is present, otherwise
-  pacman. It never goes to the AUR, uv, npm or cargo.
+  pacman, otherwise apt. It never goes to the AUR, uv, npm or cargo.
 - **A name followed by managers** is installed with exactly those managers: one
   (`gnu-sed: brew`) or a list (`[brew, aur]`). An entry of the list can rename
   the package for that manager (`pacman: github-cli`).
@@ -47,9 +48,14 @@ hint showing the list form.
 | `brew` | Homebrew | `brew` on `$PATH` |
 | `pacman` | Arch's pacman | `pacman` on `$PATH` |
 | `aur` | An AUR helper (`yay` or `paru`) | the helper on `$PATH` |
+| `apt` | APT, on Debian and Ubuntu | `apt-get` on `$PATH` |
 | `uv` | `uv tool`, for Python CLI tools | `uv` on `$PATH` |
 | `npm` | `npm install -g`, for Node CLI tools | `npm` on `$PATH` |
 | `cargo` | `cargo install`, for Rust CLI tools | `cargo` on `$PATH` |
+
+apt has no extras: `mate packages list --all` does not list undeclared apt
+packages, and `--prune` never removes one. apt marks packages of the base system
+as manually installed too, so mate cannot tell them from yours.
 
 An npm package keeps its scope: `@a/x` and `@b/x` are different packages. npm's
 own globals (`npm`, `corepack`) are never listed as extras, so `--prune` never
@@ -62,7 +68,7 @@ offers to remove it unless it is declared.
 Homebrew casks are `brew` packages too; there is no separate `cask` manager.
 
 A manager that is not available is ignored entirely, so one config can serve both
-a macOS and an Arch machine. One that is available but fails to say what is
+a macOS and an Arch or Debian machine. One that is available but fails to say what is
 installed is skipped with a warning that names it: nothing is installed or removed
 for it, and the other managers go on. `mate packages apply` then exits non-zero. A package that resolves to the same manager and name
 in several places is listed once, with every place that declared it.
@@ -190,6 +196,7 @@ The commands statemate runs:
 | Homebrew | `brew install …` | `brew uninstall …` |
 | pacman | `sudo pacman -S --noconfirm …` | `sudo pacman -R --noconfirm …` |
 | AUR | `<helper> -S --noconfirm …` | `<helper> -R --noconfirm …` |
+| apt | `sudo apt-get update`, then `sudo apt-get install -y …` | never |
 
 All of a manager's missing packages go into one command, so one bad name can
 fail the whole batch.
@@ -225,7 +232,7 @@ has since been renamed or removed. Such a package can never be installed. It als
 fails the install of every other package in the same batch until the name is
 corrected.
 
-`<unknown>` is only reported for Homebrew; pacman and the AUR leave the
+`<unknown>` is only reported for Homebrew; pacman, the AUR and apt leave the
 description empty.
 
 A Homebrew alias is described under the formula it is installed as, so `kubectl`
@@ -235,7 +242,8 @@ publishes contain no aliases — declaring the canonical name avoids the ambigui
 
 ### `--prune`
 
-`--prune` uninstalls anything not declared in your configuration, after it has
+`--prune` uninstalls anything not declared in your configuration, except
+[apt packages](#supported-managers), after it has
 installed what is missing. It asks once per manager, and only `y` removes: Enter
 and an earlier `[a]ll` do not. `-y` removes without asking. Nothing is removed when
 an install failed. Since "not
@@ -250,10 +258,13 @@ dependency of something else.
 Finding **extras**, for `--all` and `--prune`, is stricter. Only packages you
 installed explicitly count (`brew leaves --installed-on-request` plus every cask,
 `pacman -Qen`, and `pacman -Qmtt` for the AUR), so dependencies are never
-offered for removal.
+offered for removal. apt reports no extras.
+
+An apt package that was removed but left its configuration files behind does not
+count as installed.
 
 Virtual packages and provides are resolved, so declaring `man` is satisfied by
-`man-db`.
+`man-db`, and with apt `libssl3` by `libssl3t64`.
 
 Homebrew aliases count as installed: declaring `kubectl` is satisfied by
 `kubernetes-cli`, and `az` by `azure-cli`. Only the canonical name appears in
