@@ -48,7 +48,9 @@ type applySession struct {
 	// allSources are the profile's sources, sources those inside the scope.
 	allSources, sources []string
 	hookSet             hooks.Set
-	scripts             scripts.Scripts
+	// scripts may run by themselves in this scope. due also has the ones it leaves
+	// out, which stay pending for a full apply.
+	scripts, due scripts.Scripts
 	applier             *target.Applier
 	executor            *scripts.Executor
 
@@ -201,7 +203,8 @@ func (s *applySession) scan() (*target.ComputeResult, []string, error) {
 		return nil, nil, err
 	}
 	s.hookSet = hookSet
-	s.scripts = scopedScripts(discovered, s.scope).Automatic().ByProfile(env.Chain)
+	s.due = discovered.Automatic().ByProfile(env.Chain)
+	s.scripts = scopedScripts(s.due, s.scope)
 
 	if s.db, err = s.plan.DB(); err != nil {
 		return nil, nil, err
@@ -333,7 +336,7 @@ func (s *applySession) runAfterScripts() error {
 // any scripts with it.
 func (s *applySession) runScripts(timing scripts.Timing) (bool, error) {
 	due := s.scripts.ByTiming(timing)
-	if len(due) == 0 {
+	if len(due) == 0 || s.noScripts {
 		return false, nil
 	}
 	due.Sort()
@@ -351,6 +354,11 @@ func (s *applySession) runScripts(timing scripts.Timing) (bool, error) {
 // writeFiles writes the files and removes the orphans after them, so the hooks
 // of both run together. An orphan that cannot be removed does not stop the run.
 func (s *applySession) writeFiles() error {
+	if !s.dryRun {
+		if err := s.executor.MarkPending(s.due); err != nil {
+			return err
+		}
+	}
 	var err error
 	if s.result, err = s.applier.Apply(s.plan.Tree); err != nil {
 		return err
@@ -373,24 +381,12 @@ func (s *applySession) writeFiles() error {
 	return nil
 }
 
-// noteChange records the hooks a change triggers as pending right away: the file
-// is in place and will not trigger them again, however this run ends.
 func (s *applySession) noteChange(c hooks.Change) error {
 	s.changed = append(s.changed, c)
-	triggered := s.hookSet.Trigger([]hooks.Change{c}, s.env.Chain)
-	if s.dryRun || len(triggered) == 0 {
+	if s.dryRun {
 		return nil
 	}
-	pending, err := s.db.PendingHooks()
-	if err != nil {
-		return fmt.Errorf("reading pending hooks: %w", err)
-	}
-	for _, t := range triggered {
-		if err := s.db.SetPendingHook(t.Name, append(pending[t.Name], t.Files...)); err != nil {
-			return fmt.Errorf("recording pending hook %s: %w", t.Name, err)
-		}
-	}
-	return nil
+	return recordPendingHooks(s.hookSet, s.env.Chain, s.db, c)
 }
 
 func (s *applySession) installPackages() error {
@@ -400,6 +396,9 @@ func (s *applySession) installPackages() error {
 // runHooks runs the hooks this run triggered and those an earlier one left
 // pending. A hook that fails does not stop the others or the #after scripts.
 func (s *applySession) runHooks() error {
+	if s.noScripts {
+		return nil
+	}
 	triggered, err := s.triggered(s.changed)
 	if err != nil {
 		return err
@@ -411,11 +410,7 @@ func (s *applySession) runHooks() error {
 		NoScripts:    s.noScripts,
 		ProfileChain: s.env.Chain,
 	})
-	db := s.db
-	if s.dryRun {
-		db = nil // a dry run neither records nor clears pending hooks
-	}
-	res, err := runTriggeredHooks(runner, triggered, db, s.list || s.dryRun)
+	res, err := runTriggeredHooks(runner, triggered, s.db, s.list || s.dryRun)
 	s.errs = append(s.errs, res.Err())
 	return err
 }

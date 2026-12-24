@@ -43,7 +43,7 @@ migrate.sh#once#before#profile:arch
 | Frequency | Runs |
 |-----------|------|
 | `once` | The first time only, on this machine |
-| `onchange` | When the script's own source has pending changes, or what its [`# Onchange:`](#choosing-the-triggers) comment names changed, or its last run failed |
+| `onchange` | When the script's own source has pending changes, or what its [`# Onchange:`](#choosing-the-triggers) comment names changed, or it is still pending from an earlier apply |
 | `always` | On every apply |
 | `daily` | At most once in 24 hours |
 | `weekly` | At most once in 7 days |
@@ -70,9 +70,12 @@ Pending changes are computed before any file is written, so an `onchange` script
 sees them whether its timing is `before` or `after`. An `after` script also sees
 the changes that `before` scripts led to.
 
-A run that fails keeps the script due on later applies, even though the changes
-that triggered it have since been written, until it succeeds or you answer `s` to
-mark it done.
+A due script that does not run stays pending, even though the changes that
+triggered it have since been written: when it fails, when an earlier script fails,
+when you answer `n`, with `--no-scripts`, or without a terminal. A
+[scoped apply](#commands) also leaves the scripts outside its scope
+pending. `mate status` lists it and every full `mate apply` offers it again, until
+it succeeds or you answer `s` to mark it done.
 
 #### Choosing the triggers
 
@@ -98,12 +101,12 @@ file is deployed, so `*.conf`, `.config/keyd/*.conf` and `/etc/keyd/*.conf` all
 work. A pattern cannot contain whitespace.
 
 With the comment, only the listed triggers count: `# Onchange: self` runs the
-script when you edit it, not when anything else in the source changes. A failed
-run is still retried. Like an attribute, the comment is checked when scripts are
-discovered: `mate apply` refuses to start when it is empty, has a pattern that
-does not parse, or is on a script that is not `#onchange`. For a `#tmpl` script,
-the comment and `self` both use the script as it is in the repository, not the
-rendered copy.
+script when you edit it, not when anything else in the source changes. A script
+that is still pending runs either way. Like an attribute, the comment is checked
+when scripts are discovered: `mate apply` refuses to start when it is empty, has a
+pattern that does not parse, or is on a script that is not `#onchange`. For a
+`#tmpl` script, the comment and `self` both use the script as it is in the
+repository, not the rendered copy.
 
 For a follow-up that depends on *which* files changed, or that is a single
 command, use a [hook](hooks.md).
@@ -225,8 +228,8 @@ shebang, or `sh` if it has none, so forgetting `chmod +x` is not fatal. That
 fallback takes the shebang's program name only: write `#!/usr/bin/env bash` and
 use `set -e` in the script, not `#!/bin/bash -e`.
 
-A failing script stops the apply. Files already written stay, and their hooks are
-offered by the next one.
+A failing script stops the apply. Files already written stay, and their hooks and
+`onchange` scripts are offered by the next one.
 
 ### Environment
 
@@ -279,7 +282,8 @@ first script that fails.
 
 Scoped applies run fewer scripts: `mate apply <path>` runs none, and
 `mate apply --source <name>` runs only that source's scripts, not those in the
-repository-root `.matescripts/`.
+repository-root `.matescripts/`. The `onchange` scripts they leave out stay
+[pending](#onchange) for the next full apply.
 
 `mate scripts list` shows one row per script:
 

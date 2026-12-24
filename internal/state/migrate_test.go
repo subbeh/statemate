@@ -19,7 +19,7 @@ func TestOpenRenamesLongAttrsOnce(t *testing.T) {
 	if err := db.RecordScriptRun(old, "hash"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.RecordScriptFailure("/repo/x#template#encrypted"); err != nil {
+	if err := db.SetPendingScript("/repo/x#template#encrypted"); err != nil {
 		t.Fatal(err)
 	}
 	// Stand in for a database written before the migration existed.
@@ -37,7 +37,7 @@ func TestOpenRenamesLongAttrsOnce(t *testing.T) {
 	if run, err := db.GetScriptRun(renamed); err != nil || run == nil {
 		t.Errorf("run record not found under the new name: run=%v err=%v", run, err)
 	}
-	if failed, _ := db.HasScriptFailed("/repo/x#tmpl#enc"); !failed {
+	if pending, _ := db.IsScriptPending("/repo/x#tmpl#enc"); !pending {
 		t.Error("adjacent long attributes should both be renamed")
 	}
 	if run, _ := db.GetScriptRun(old); run != nil {

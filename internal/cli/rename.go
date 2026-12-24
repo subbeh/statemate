@@ -113,7 +113,10 @@ func runRename(cmd *cobra.Command, args []string) error {
 	// The old target is gone and the new one is written; both can trigger
 	// hooks. Only sources of the active profile contribute source hooks.
 	srcDir := hooks.OwningSource(entry.SourcePath, env.SourcePaths)
-	var changes []hooks.Change
+	removal, err := newRemovalHooks(env, db)
+	if err != nil {
+		return err
+	}
 	// The source goes last: when a target cannot be renamed, the command can be
 	// run again.
 	for _, e := range entries {
@@ -123,7 +126,11 @@ func runRename(cmd *cobra.Command, args []string) error {
 		}
 		if targetRenamed && target.Exists(to) {
 			slog.Info("moved", "target", e.TargetPath, "to", to)
-			changes = append(changes, hooks.Change{Path: e.TargetPath, SourceDir: srcDir}, hooks.Change{Path: to, SourceDir: srcDir})
+			for _, path := range []string{e.TargetPath, to} {
+				if err := removal.note(hooks.Change{Path: path, SourceDir: srcDir}); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if err := os.Rename(entry.SourcePath, newSourcePath); err != nil {
@@ -140,7 +147,7 @@ func runRename(cmd *cobra.Command, args []string) error {
 			fmt.Printf("  target: %s (unchanged)\n", util.ShortenPath(e.TargetPath))
 		}
 	}
-	return runRemovalHooks(env, db, changes, false)
+	return removal.run(false)
 }
 
 // renamedNames works out the new source and target file names for renaming the

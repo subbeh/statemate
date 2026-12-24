@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -254,13 +255,31 @@ func hookChanges(entries []*source.Entry, sourcePaths []string) []hooks.Change {
 	return changes
 }
 
+// recordPendingHooks records the hooks that a change triggers as pending right
+// away: the change is made and will not trigger them again, however the run ends.
+func recordPendingHooks(set hooks.Set, profileChain []string, db *state.DB, change hooks.Change) error {
+	triggered := set.Trigger([]hooks.Change{change}, profileChain)
+	if len(triggered) == 0 {
+		return nil
+	}
+	pending, err := db.PendingHooks()
+	if err != nil {
+		return fmt.Errorf("reading pending hooks: %w", err)
+	}
+	for _, t := range triggered {
+		if err := db.SetPendingHook(t.Name, append(pending[t.Name], t.Files...)); err != nil {
+			return fmt.Errorf("recording pending hook %s: %w", t.Name, err)
+		}
+	}
+	return nil
+}
+
 // runTriggeredHooks runs triggered hooks and reports hooks that were skipped.
 // The returned error is set only when the user quits; failed hooks are in the
 // result, so the caller can finish its work before failing.
 //
-// With a db, as in mate apply, the hooks were recorded as pending beforehand, and
-// a hook that ran or was declined is cleared here. The rest stay pending and are
-// offered again on the next apply.
+// The hooks were recorded as pending beforehand, and one that ran or was declined
+// is cleared here. The rest stay pending and are offered again on the next apply.
 func runTriggeredHooks(runner *hooks.Runner, triggered []*hooks.Triggered, db *state.DB, announce bool) (*hooks.Result, error) {
 	if len(triggered) == 0 {
 		return nil, nil
@@ -271,11 +290,9 @@ func runTriggeredHooks(runner *hooks.Runner, triggered []*hooks.Triggered, db *s
 
 	// Report what was skipped even when the user quit part-way.
 	res, err := runner.Run(triggered)
-	if db != nil {
-		for _, name := range slices.Concat(res.Done, res.Declined) {
-			if clearErr := db.ClearPendingHook(name); clearErr != nil {
-				return res, errors.Join(err, clearErr)
-			}
+	for _, name := range slices.Concat(res.Done, res.Declined) {
+		if clearErr := db.ClearPendingHook(name); clearErr != nil {
+			return res, errors.Join(err, clearErr)
 		}
 	}
 	for _, name := range res.Declined {
@@ -286,39 +303,53 @@ func runTriggeredHooks(runner *hooks.Runner, triggered []*hooks.Triggered, db *s
 		for _, s := range res.SkippedNoTTY {
 			fmt.Fprintf(os.Stderr, "  - %s\n", s)
 		}
-		if db != nil {
-			fmt.Fprintln(os.Stderr, "They stay pending and are offered again on the next apply.")
-		} else {
-			fmt.Fprintln(os.Stderr, "The files are already in place, so these will not trigger again.")
-		}
+		fmt.Fprintln(os.Stderr, "They stay pending and are offered again on the next apply.")
 		fmt.Fprintln(os.Stderr, "Run them with 'mate hooks run <name>', or pass --force next time.")
 	}
 	return res, err
 }
 
-// runRemovalHooks runs the hooks triggered by files that clean, delete, or
-// rename changed on disk. Those commands have no --no-scripts, so --force alone
-// decides whether hooks are confirmed.
-func runRemovalHooks(env *plan.Env, db *state.DB, changes []hooks.Change, force bool) error {
-	if len(changes) == 0 {
-		return nil
-	}
-	cfg, sourcePaths := env.Config, env.SourcePaths
+// removalHooks are the hooks for files that clean, delete, or rename change on
+// disk. Those commands have no --no-scripts, so --force alone decides whether
+// hooks are confirmed.
+type removalHooks struct {
+	env     *plan.Env
+	db      *state.DB
+	set     hooks.Set
+	changes []hooks.Change
+}
 
-	all, err := scripts.NewDiscoverer(cfg.SourceDir(), sourcePaths).Discover()
+// newRemovalHooks collects the hooks. Call it after the sources are scanned and
+// before anything is changed, so that a broken hook stops the command up front.
+func newRemovalHooks(env *plan.Env, db *state.DB) (*removalHooks, error) {
+	set, _, err := collectHooks(env.Config, env.SourcePaths, env.Scanner)
 	if err != nil {
-		return fmt.Errorf("discovering scripts: %w", err)
+		return nil, err
 	}
-	set, err := hooks.Collect(cfg, sourcePaths, env.Scanner.DirConfig, all)
-	if err != nil {
-		return fmt.Errorf("invalid hooks: %w", err)
-	}
+	return &removalHooks{env: env, db: db, set: set}, nil
+}
 
-	tmplCtx, chain := env.TmplCtx, env.Chain
-	executor := scripts.NewExecutor(db, tmplCtx, false).WithConfirmation(force, false)
+// note records a change on disk that has just been made.
+func (r *removalHooks) note(c hooks.Change) error {
+	r.changes = append(r.changes, c)
+	return recordPendingHooks(r.set, r.env.Chain, r.db, c)
+}
+
+// run runs the hooks the changes triggered. Other pending ones wait for an apply.
+func (r *removalHooks) run(force bool) error {
+	chain, tmplCtx := r.env.Chain, r.env.TmplCtx
+	triggered := r.set.Trigger(r.changes, chain)
+	pending, err := r.db.PendingHooks()
+	if err != nil {
+		return fmt.Errorf("reading pending hooks: %w", err)
+	}
+	maps.DeleteFunc(pending, func(name string, _ []string) bool {
+		return !slices.ContainsFunc(triggered, func(t *hooks.Triggered) bool { return t.Name == name })
+	})
+
+	executor := scripts.NewExecutor(r.db, tmplCtx, false).WithConfirmation(force, false)
 	runner := hooks.NewRunner(executor, tmplCtx, hooks.Options{Force: force, ProfileChain: chain})
-
-	res, err := runTriggeredHooks(runner, set.Trigger(changes, chain), nil, false)
+	res, err := runTriggeredHooks(runner, r.set.WithPending(triggered, pending, chain), r.db, false)
 	if err != nil {
 		return err
 	}
