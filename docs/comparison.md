@@ -13,7 +13,7 @@ relying on a cell. Corrections are welcome.
 | Per machine | named [profiles](machines.md), auto-detected, with inheritance | template data and conditionals | alternate files by OS, host, user, or class | choose packages by hand | separate config files |
 | Templates | Go templates with sprig | Go templates with sprig | built-in, esh, or Jinja | no | no |
 | Encryption | age | age, gpg | gpg or openssl archive, git-crypt, transcrypt | no | no |
-| Password managers | Bitwarden, cached in an encrypted file | many: 1Password, Bitwarden, pass, KeePassXC, Vault, … | no | no | no |
+| Password managers | Bitwarden, and any other through its CLI, cached in an encrypted file | many: 1Password, Bitwarden, pass, KeePassXC, Vault, … | no | no | no |
 | Target edited outside the tool | detected, asks before overwriting | detected, asks before overwriting | n/a, the target is the repository | n/a, targets are links | n/a, targets are links |
 | App rewrites its own config | flows back to the repository automatically with [`#import`](attributes.md#import) | `chezmoi re-add`, by hand, not for templates | shows in `git status` | edits the repository directly | edits the repository directly |
 | Scripts | once, on change, always, daily, weekly, monthly; before or after | once, on change, always; before or after | one bootstrap script, command hooks | no | `shell` steps |
@@ -26,7 +26,9 @@ relying on a cell. Corrections are welcome.
 
 - **Windows.** statemate builds for Linux and macOS only. chezmoi and dotbot
   support Windows.
-- **A password manager other than Bitwarden.** chezmoi supports most of them.
+- **Built-in support for a password manager other than Bitwarden.** chezmoi has
+  functions for most of them. statemate runs their CLI, with
+  [`secret`](secrets.md#other-password-managers).
 - **Edit in place, nothing to apply.** With symlinks (Stow, dotbot) or a bare
   repository (yadm), editing `~/.zshrc` edits the repository. With statemate you
   edit the source, with `mate edit`, and apply.

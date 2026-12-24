@@ -24,17 +24,19 @@ var secretsUpdateCmd = &cobra.Command{
 	Use:   "update [pattern]",
 	Short: "Update the secrets cache from providers",
 	Long: `Find every secret reference in templates, scripts and hooks, fetch the values
-from Bitwarden, and store them in the encrypted cache.
+from Bitwarden or the command that a reference names, and store them in the
+encrypted cache.
 
 Every reference is fetched again, not only missing ones. With a pattern, only
-the item with exactly that name is fetched, or every item whose name starts
+the item or command with exactly that name is fetched, or every one that starts
 with a prefix ending in '*'.
 
-When some references are not in the vault, the command names them all and fails.
-The other secrets are cached, and a failed one keeps the value it had.
+When some references are not in the vault, or their command fails, mate names
+them all and fails. The other secrets are cached, and a failed one keeps the
+value it had.
 
-Needs the bw CLI, logged in, and an age identity to encrypt the cache with. A
-locked vault is unlocked for you.`,
+Needs an age identity to encrypt the cache with. Bitwarden references also need
+the bw CLI, logged in. A locked Bitwarden vault is unlocked for you.`,
 	Example: `  mate secrets update
   mate secrets update 'github*'`,
 	Args: cobra.MaximumNArgs(1),
@@ -93,11 +95,10 @@ func runSecretsUpdate(cmd *cobra.Command, args []string) error {
 	green := color.New(color.FgGreen).SprintFunc()
 	dim := color.New(color.Faint).SprintFunc()
 	mgr.SetProgress(func(key secrets.CacheKey, changed bool) {
-		label := fmt.Sprintf("%s/%s/%s", key.Item, key.Type, key.Field)
 		if changed {
-			fmt.Printf("  %s %s\n", green("✓"), label)
+			fmt.Printf("  %s %s\n", green("✓"), key.Label())
 		} else {
-			fmt.Printf("  %s %s\n", dim("·"), label)
+			fmt.Printf("  %s %s\n", dim("·"), key.Label())
 		}
 	})
 
@@ -188,7 +189,7 @@ func runSecretsStatus(cmd *cobra.Command, args []string) error {
 
 	fmt.Println(bold("Secrets needing fetch:"))
 	for _, item := range missing {
-		fmt.Printf("  %s/%s/%s\n", item.Item, item.Type, item.Field)
+		fmt.Printf("  %s\n", item.Key.Label())
 	}
 	fmt.Printf("\nRun 'mate secrets update' to fetch %d secrets\n", len(missing))
 

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,7 +42,18 @@ type CacheKey struct {
 }
 
 func (k CacheKey) String() string {
+	if k.Provider == commandProvider {
+		return k.Provider + ":" + k.Item
+	}
 	return fmt.Sprintf("%s:%s:%s:%s", k.Provider, k.Item, k.Type, k.Field)
+}
+
+// Label is the key as the mate secrets commands list it.
+func (k CacheKey) Label() string {
+	if k.Provider == commandProvider {
+		return k.Item
+	}
+	return fmt.Sprintf("%s/%s/%s", k.Item, k.Type, k.Field)
 }
 
 type CachedValue struct {
@@ -106,6 +119,7 @@ func NewManager(enc *encrypt.AgeEncryptor, cachePath string) (*Manager, error) {
 	}
 
 	m.providers["bitwarden"] = NewBitwardenProvider()
+	m.providers[commandProvider] = CommandProvider{}
 
 	return m, nil
 }
@@ -147,7 +161,9 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 	}
 
 	var failed error
-	for providerName, provItems := range byProvider {
+	// Sorted, so that prompts come in the same order every time.
+	for _, providerName := range slices.Sorted(maps.Keys(byProvider)) {
+		provItems := byProvider[providerName]
 		provider, err := m.provider(providerName)
 		if err != nil {
 			return nil, err

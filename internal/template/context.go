@@ -15,7 +15,8 @@ import (
 	"github.com/subbeh/statemate/internal/util"
 )
 
-type SecretLookup func(item, typ, field string) (string, error)
+// SecretLookup returns a secret of the named provider.
+type SecretLookup func(provider, item, typ, field string) (string, error)
 
 type DecryptFunc func(ciphertext []byte) ([]byte, error)
 
@@ -111,7 +112,7 @@ func NewContext(cfg *config.Config, profileName string, opts ...ContextOption) (
 	// may use what that include provides, so this first render leaves those empty.
 	// Secrets aren't wired up yet and stay empty too. A file that fails here is
 	// reported by the scanner, which renders it again.
-	ctx.SecretLookup = func(_, _, _ string) (string, error) { return "", nil }
+	ctx.SecretLookup = func(_, _, _, _ string) (string, error) { return "", nil }
 	render := func(data []byte) ([]byte, error) { return Render(data, ctx) }
 	for _, dir := range cfg.ResolveSourcePaths(profile.ResolveSources(cfg, profileName)) {
 		if dirCfg, err := config.LoadDirConfigRaw(dir, render); err == nil && dirCfg != nil {

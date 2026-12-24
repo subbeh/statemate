@@ -238,3 +238,64 @@ func TestSecretsUpdate_BadReferences(t *testing.T) {
 		wantError(t, err, []string{"the secrets cache cannot be read"})
 	}
 }
+
+// Commands are fetched next to bitwarden and only by an update: whatever renders
+// reads the cache. One that fails is named without its output.
+func TestSecretCommands(t *testing.T) {
+	r := newVaultRepo(t, "sources: [app]\nprofiles: {work: {}}\n")
+	writeFile(t, filepath.Join(os.Getenv("PATH"), "pm"), `#!/bin/sh
+echo "$*" >> "$MARKS/pm"
+echo "value of $2"
+[ "$1" = read ]
+`, 0755)
+	tmpl := filepath.Join(r.dir, "app", "t#tmpl")
+	writeFile(t, tmpl, secretRef("one")+`
+{{ secret "pm read op://a:b/c" }}
+{{ if eq .Profile "work" }}{{ secret "pm read work" }}{{ else }}{{ secret "pm read home" }}{{ end }}
+`, 0644)
+	calls := func() string {
+		data, _ := os.ReadFile(filepath.Join(r.marks, "pm"))
+		return string(data)
+	}
+
+	_, err := execute(t, "status")
+	wantError(t, err, []string{"bitwarden:one:", "command:pm read op://a:b/c", "command:pm read home"}, "work")
+	if got := calls(); got != "" {
+		t.Errorf("status ran %q", got)
+	}
+	if out, err := execute(t, "secrets", "update"); err != nil {
+		t.Fatalf("secrets update: %q, %v", out, err)
+	}
+	want := "read op://a:b/c\nread home\n"
+	if got := calls(); got != want {
+		t.Errorf("update ran %q, want %q", got, want)
+	}
+	if out, err := execute(t, "status"); err != nil {
+		t.Errorf("status: %q, %v", out, err)
+	}
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(r.home, "t")); got != "v1\nvalue of op://a:b/c\nvalue of home\n" {
+		t.Errorf("applied file = %q", got)
+	}
+	if got := calls(); got != want {
+		t.Errorf("status or apply ran a cached command: %q", got)
+	}
+
+	// A command that worked before and now prints nothing keeps its cached value.
+	writeFile(t, tmpl, `{{ secret "pm fail x" }}{{ secret "pm read new" }}{{ secret "pm read home" }}`, 0644)
+	writeFile(t, filepath.Join(os.Getenv("PATH"), "pm"), "#!/bin/sh\n[ \"$2\" = home ] || echo \"value of $2\"\n[ \"$1\" = read ]\n", 0755)
+	_, err = execute(t, "secrets", "update")
+	wantError(t, err, []string{"command:pm fail x: exit status 1", "command:pm read home: printed nothing"}, "value of", "pm read new")
+	if out, _ := execute(t, "secrets", "status"); !strings.Contains(out, "  pm fail x\n") || strings.Contains(out, "pm read") {
+		t.Errorf("secrets status = %q, want only the command that never worked", out)
+	}
+	writeFile(t, tmpl, `{{ secret "pm read home" }}`, 0644)
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(r.home, "t")); got != "value of home" {
+		t.Errorf("applied file = %q, want the value cached before", got)
+	}
+}

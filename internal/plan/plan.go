@@ -121,8 +121,8 @@ func (e *Env) newTemplateContext() error {
 	return nil
 }
 
-func (e *Env) lookupSecret(item, typ, field string) (string, error) {
-	v, err := e.Secrets.Get(secrets.CacheKey{Provider: "bitwarden", Item: item, Type: typ, Field: field})
+func (e *Env) lookupSecret(provider, item, typ, field string) (string, error) {
+	v, err := e.Secrets.Get(secrets.CacheKey{Provider: provider, Item: item, Type: typ, Field: field})
 	if errors.Is(err, secrets.ErrNoIdentity) && e.Config.Skips("the secrets cache", config.ErrNoIdentity) {
 		return "", nil
 	}

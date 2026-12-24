@@ -5,17 +5,19 @@ Update the secrets cache from providers
 ## Synopsis
 
 Find every secret reference in templates, scripts and hooks, fetch the values
-from Bitwarden, and store them in the encrypted cache.
+from Bitwarden or the command that a reference names, and store them in the
+encrypted cache.
 
 Every reference is fetched again, not only missing ones. With a pattern, only
-the item with exactly that name is fetched, or every item whose name starts
+the item or command with exactly that name is fetched, or every one that starts
 with a prefix ending in '*'.
 
-When some references are not in the vault, the command names them all and fails.
-The other secrets are cached, and a failed one keeps the value it had.
+When some references are not in the vault, or their command fails, mate names
+them all and fails. The other secrets are cached, and a failed one keeps the
+value it had.
 
-Needs the bw CLI, logged in, and an age identity to encrypt the cache with. A
-locked vault is unlocked for you.
+Needs an age identity to encrypt the cache with. Bitwarden references also need
+the bw CLI, logged in. A locked Bitwarden vault is unlocked for you.
 
 ```
 mate secrets update [pattern] [flags]

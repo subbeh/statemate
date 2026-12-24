@@ -25,7 +25,7 @@ See the [comparison](docs/comparison.md) with chezmoi, yadm, GNU Stow and dotbot
 - **Profiles** — machine-specific configs with auto-detection
 - **Templates** — Go templates with the sprig function library
 - **Encryption** — age encryption for sensitive files
-- **Secrets** — Bitwarden references resolved from an encrypted cache
+- **Secrets** — references to Bitwarden or any password manager with a CLI, resolved from an encrypted cache
 - **Packages** — declarative package management (brew, pacman, AUR, apt, dnf, uv tools, npm globals, cargo installs)
 - **Scripts and hooks** — run setup once, on a schedule, or when matching files change
 - **System files** — manage `/etc` with ownership and sudo handled for you
@@ -97,7 +97,7 @@ built from [`docs/`](docs/README.md):
 | [Configuration](docs/configuration.md) | `mate.yaml`, `.mate.yaml`, profiles, local overrides |
 | [File Attributes](docs/attributes.md) | Every `#` suffix and what it does |
 | [Templates](docs/templates.md) | Variables and functions available when rendering |
-| [Secrets](docs/secrets.md) | Bitwarden references and the encrypted cache |
+| [Secrets](docs/secrets.md) | Password manager references and the encrypted cache |
 | [Scripts](docs/scripts.md) | Lifecycle scripts, frequency, timing |
 | [Hooks](docs/hooks.md) | Commands run when files matching a pattern change |
 | [Packages](docs/packages.md) | Declarative packages across brew, pacman, the AUR, apt, dnf, and uv |

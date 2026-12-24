@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `apt` is a package manager, for Debian and Ubuntu. Without brew, a bare name such as `- ripgrep` is now installed there with `apt-get`, where it was ignored. `- fd: [brew, apt: fd-find]` gives a package its name in apt. `mate packages apply --prune` never removes an apt package
 - `dnf` is a package manager, for Fedora and RHEL. Without brew, a bare name such as `- ripgrep` is now installed there with `dnf`, where it was ignored. `- fd: [brew, dnf: fd-find]` gives a package its name in dnf. `mate packages apply --prune` never removes a dnf package
+- `secret` is a template function that reads a secret from any password manager with a CLI: `{{ secret "op read op://Private/github/token" }}`. It works like `bitwarden`: `mate secrets update` and `mate apply` run the command and keep its output in the encrypted cache, everything else reads the cache, and `mate init` runs it directly. A command that fails or prints nothing is an error, and keeps the value it had. It can be used next to `bitwarden`
 - `--json` prints JSON instead of text for `mate status`, `mate managed`, `mate packages list`, `mate scripts list` and `mate profile`, with absolute paths and the warnings included. Every other command rejects it. See [Read `mate` from a script](docs/tips.md#read-mate-from-a-script)
 
 ### Changed

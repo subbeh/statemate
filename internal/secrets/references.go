@@ -30,8 +30,8 @@ func NewReferences(ctx *tmpl.Context, enc *encrypt.AgeEncryptor) *References {
 	return r
 }
 
-func (r *References) record(item, typ, field string) (string, error) {
-	key := CacheKey{Provider: "bitwarden", Item: item, Type: typ, Field: field}
+func (r *References) record(provider, item, typ, field string) (string, error) {
+	key := CacheKey{Provider: provider, Item: item, Type: typ, Field: field}
 	if !slices.ContainsFunc(r.Items, func(i FetchItem) bool { return i.Key == key }) {
 		filename := ""
 		if typ == "attachment" {
