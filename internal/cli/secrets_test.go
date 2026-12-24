@@ -349,10 +349,33 @@ esac
 
 	_, err = update("wrong")
 	wantError(t, err, []string{"opening ~/my.kdbx: Invalid credentials"}, "Enter password", "Work/a")
-
-	if err := os.Remove(filepath.Join(r.marks, "kp")); err != nil {
-		t.Fatal(err)
+	// The other managers' secrets are kept, also of one that comes later.
+	if out, _ := execute(t, "secrets", "status"); strings.Count(out, "\n  ") != 2 || strings.Count(out, "  Work/") != 2 {
+		t.Errorf("secrets status after a wrong password = %q, want only the KeePassXC ones", out)
 	}
+
+	// When every manager fails, a cache that cannot be read is left alone.
+	cache := filepath.Join(os.Getenv("XDG_STATE_HOME"), "statemate", "secrets.age")
+	good := read(t, cache)
+	content := read(t, tmpl)
+	const unreadable = "-----BEGIN AGE ENCRYPTED FILE-----\nno\n"
+	writeFile(t, cache, unreadable, 0600)
+	writeFile(t, tmpl, `{{ keepassxc "Work/a" "Password" }}`, 0644)
+	_, err = update("wrong")
+	wantError(t, err, []string{"Invalid credentials"})
+	if read(t, cache) != unreadable {
+		t.Error("a fetch that found nothing replaced the cache")
+	}
+	writeFile(t, cache, good, 0600)
+	writeFile(t, tmpl, content, 0644)
+
+
+	for _, name := range []string{"op", "kp"} {
+		if err := os.Remove(filepath.Join(r.marks, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("OP_SESSION_ME", "")
 	if out, err := update("p w"); err != nil {
 		t.Fatalf("secrets update: %q, %v", out, err)
 	}

@@ -257,7 +257,8 @@ other glob characters are not supported.
 If references name an item or field that does not exist, or a command that fails,
 the fetch names them all and fails. What a failing command printed on stdout is
 never shown. The secrets it did find are saved, and one that failed keeps the value
-it had in the cache.
+it had in the cache. The same goes for a password manager that fails as a whole, as
+after a wrong password: the secrets of the others are still saved.
 
 `mate status` counts secrets needing a fetch as `sN` in `--short`.
 

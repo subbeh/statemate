@@ -169,14 +169,17 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 	// Sorted, so that prompts come in the same order every time.
 	for _, providerName := range slices.Sorted(maps.Keys(byProvider)) {
 		provItems := byProvider[providerName]
+		// One provider that fails must not cost what the others found.
 		provider, err := m.provider(providerName)
 		if err != nil {
-			return nil, err
+			failed = errors.Join(failed, err)
+			continue
 		}
 
 		values, err := provider.Fetch(provItems)
 		if values == nil && err != nil {
-			return nil, fmt.Errorf("fetching from %s: %w", providerName, err)
+			failed = errors.Join(failed, fmt.Errorf("fetching from %s: %w", providerName, err))
+			continue
 		}
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("could not fetch %d of %d secrets from %s:\n%s",
