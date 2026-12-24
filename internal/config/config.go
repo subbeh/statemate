@@ -17,6 +17,7 @@ type Config struct {
 	Age           *AgeConfig          `yaml:"age" toml:"age"`
 	GPG           *GPGConfig          `yaml:"gpg" toml:"gpg"`
 	EncryptWith   string              `yaml:"encrypt_with" toml:"encrypt_with"`
+	KeePassXC     *KeePassXCConfig    `yaml:"keepassxc" toml:"keepassxc"`
 	Variables     map[string]any      `yaml:"variables" toml:"variables"`
 	VarFiles      []string            `yaml:"var_files" toml:"var_files"`
 	Packages     PackageList  `yaml:"packages" toml:"packages"`
@@ -91,6 +92,9 @@ func (c *Config) ApplyOverrides(override *Config) {
 	if override.EncryptWith != "" {
 		c.EncryptWith = override.EncryptWith
 	}
+	if override.KeePassXC != nil {
+		c.KeePassXC = override.KeePassXC
+	}
 	if override.Variables != nil {
 		c.Variables = override.Variables
 	}
@@ -164,6 +168,11 @@ type AgeConfig struct {
 
 type GPGConfig struct {
 	Recipients []string `yaml:"recipients" toml:"recipients"`
+}
+
+type KeePassXCConfig struct {
+	Database string `yaml:"database" toml:"database"`
+	KeyFile  string `yaml:"key_file" toml:"key_file"`
 }
 
 type DirConfig struct {

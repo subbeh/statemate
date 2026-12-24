@@ -299,3 +299,111 @@ echo "value of $2"
 		t.Errorf("applied file = %q, want the value cached before", got)
 	}
 }
+
+// 1Password and KeePassXC are read next to the others. However many references
+// there are, op signs in and mate asks for the database password only once.
+func TestNativeProviders(t *testing.T) {
+	r := newVaultRepo(t, "sources: [app]\nkeepassxc: {database: ~/my.kdbx, key_file: ~/my.key}\n")
+	bin := os.Getenv("PATH")
+	t.Setenv("OP_SESSION_ME", "")
+	writeFile(t, filepath.Join(bin, "op"), `#!/bin/sh
+echo "$*" >> "$MARKS/op"
+if [ "$1" = signin ]; then echo 'export OP_SESSION_ME="tok-1"'; exit; fi
+[ "$OP_SESSION_ME" = tok-1 ] || { echo "[ERROR] You are not currently signed in. Please run 'op signin --help'" >&2; exit 1; }
+[ "$3" != op://v/gone/f ] || { echo "[ERROR] gone isn't an item" >&2; exit 1; }
+echo "op value of $3"
+`, 0755)
+	writeFile(t, filepath.Join(bin, "keepassxc-cli"), `#!/bin/sh
+echo "$*" >> "$MARKS/kp"
+echo "Enter password to unlock my.kdbx: " >&2
+read -r pw
+[ "$pw" = "p w" ] || { echo "Invalid credentials were provided" >&2; exit 1; }
+case "$*" in
+  ls*) echo Work/ ;;
+  *Notes*) echo ;;
+  *) echo "kp value of $*" ;;
+esac
+`, 0755)
+	calls := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(r.marks, name))
+		return string(data)
+	}
+	update := func(password string) (string, error) {
+		withStdin(t, password+"\n")
+		return execute(t, "secrets", "update")
+	}
+	tmpl := filepath.Join(r.dir, "app", "t#tmpl")
+	writeFile(t, tmpl, secretRef("one")+`
+{{ secret "echo cmd" }}
+{{ onepassword "op://v/a/f" }}
+{{ onepassword "op://v/b/f" }}
+{{ keepassxc "Work/a" "Password" }}
+{{ keepassxc "Work/b" "api key" }}
+`, 0644)
+
+	_, err := execute(t, "status")
+	wantError(t, err, []string{"onepassword:op://v/a/f", "keepassxc:Work/a:attribute:Password"})
+	if calls("op")+calls("kp") != "" {
+		t.Error("status ran a password manager")
+	}
+
+	_, err = update("wrong")
+	wantError(t, err, []string{"opening ~/my.kdbx: Invalid credentials"}, "Enter password", "Work/a")
+	// The other managers' secrets are kept, also of one that comes later.
+	if out, _ := execute(t, "secrets", "status"); strings.Count(out, "\n  ") != 2 || strings.Count(out, "  Work/") != 2 {
+		t.Errorf("secrets status after a wrong password = %q, want only the KeePassXC ones", out)
+	}
+
+	// When every manager fails, a cache that cannot be read is left alone.
+	cache := filepath.Join(os.Getenv("XDG_STATE_HOME"), "statemate", "secrets.age")
+	good := read(t, cache)
+	content := read(t, tmpl)
+	const unreadable = "-----BEGIN AGE ENCRYPTED FILE-----\nno\n"
+	writeFile(t, cache, unreadable, 0600)
+	writeFile(t, tmpl, `{{ keepassxc "Work/a" "Password" }}`, 0644)
+	_, err = update("wrong")
+	wantError(t, err, []string{"Invalid credentials"})
+	if read(t, cache) != unreadable {
+		t.Error("a fetch that found nothing replaced the cache")
+	}
+	writeFile(t, cache, good, 0600)
+	writeFile(t, tmpl, content, 0644)
+
+
+	for _, name := range []string{"op", "kp"} {
+		if err := os.Remove(filepath.Join(r.marks, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("OP_SESSION_ME", "")
+	if out, err := update("p w"); err != nil {
+		t.Fatalf("secrets update: %q, %v", out, err)
+	}
+	if got := strings.Count(calls("op"), "signin"); got != 1 {
+		t.Errorf("op signed in %d times:\n%s", got, calls("op"))
+	}
+	flags := "--key-file " + r.home + "/my.key -- " + r.home + "/my.kdbx"
+	wantKP := "ls " + flags + "\n" +
+		"show --show-protected --attributes=Password " + flags + " Work/a\n" +
+		"show --show-protected --attributes=api key " + flags + " Work/b\n"
+	if got := calls("kp"); got != wantKP {
+		t.Errorf("keepassxc-cli ran\n%swant\n%s", got, wantKP)
+	}
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	want := "v1\ncmd\nop value of op://v/a/f\nop value of op://v/b/f\n" +
+		"kp value of show --show-protected --attributes=Password " + flags + " Work/a\n" +
+		"kp value of show --show-protected --attributes=api key " + flags + " Work/b\n"
+	if got := read(t, filepath.Join(r.home, "t")); got != want {
+		t.Errorf("applied file = %q, want %q", got, want)
+	}
+
+	// A bad reference or an empty value is named, and does not sign in again.
+	writeFile(t, tmpl, `{{ onepassword "op://v/gone/f" }}{{ onepassword "op://v/c/f" }}{{ keepassxc "Work/a" "Notes" }}`, 0644)
+	_, err = update("p w")
+	wantError(t, err, []string{"onepassword:op://v/gone/f: [ERROR] gone isn't an item", "keepassxc:Work/a:attribute:Notes: printed nothing"}, "op://v/c/f")
+	if got := strings.Count(calls("op"), "signin"); got != 1 {
+		t.Errorf("a bad reference signed in again:\n%s", calls("op"))
+	}
+}

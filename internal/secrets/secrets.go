@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fatih/color"
+	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/encrypt"
 	"github.com/subbeh/statemate/internal/util"
 )
@@ -34,6 +35,8 @@ var errUnencryptedCache = fmt.Errorf("%w: it is not encrypted (written by an old
 // errNoCache means mate secrets update has never run on this machine.
 var errNoCache = errors.New("no secrets cache found (run 'mate secrets update')")
 
+// CacheKey names a secret. A provider whose item says it all, such as a command,
+// leaves Type and Field empty.
 type CacheKey struct {
 	Provider string `json:"provider"`
 	Item     string `json:"item"`
@@ -42,7 +45,7 @@ type CacheKey struct {
 }
 
 func (k CacheKey) String() string {
-	if k.Provider == commandProvider {
+	if k.Type == "" {
 		return k.Provider + ":" + k.Item
 	}
 	return fmt.Sprintf("%s:%s:%s:%s", k.Provider, k.Item, k.Type, k.Field)
@@ -50,7 +53,7 @@ func (k CacheKey) String() string {
 
 // Label is the key as the mate secrets commands list it.
 func (k CacheKey) Label() string {
-	if k.Provider == commandProvider {
+	if k.Type == "" {
 		return k.Item
 	}
 	return fmt.Sprintf("%s/%s/%s", k.Item, k.Type, k.Field)
@@ -101,8 +104,8 @@ type Manager struct {
 // NewManager creates a manager whose cache is encrypted to, and decrypted with,
 // the identities enc was configured with -- whether they came from age.identity,
 // age.identity_command or gpg. enc may be nil when neither is configured; the
-// manager then refuses to read or write the cache.
-func NewManager(enc *encrypt.Encryptor, cachePath string) (*Manager, error) {
+// manager then refuses to read or write the cache. keepassxc may be nil too.
+func NewManager(enc *encrypt.Encryptor, cachePath string, keepassxc *config.KeePassXCConfig) (*Manager, error) {
 	m := &Manager{
 		providers: make(map[string]Provider),
 		enc:       enc,
@@ -120,6 +123,8 @@ func NewManager(enc *encrypt.Encryptor, cachePath string) (*Manager, error) {
 
 	m.providers["bitwarden"] = NewBitwardenProvider()
 	m.providers[commandProvider] = CommandProvider{}
+	m.providers["onepassword"] = &OnePasswordProvider{}
+	m.providers["keepassxc"] = newKeePassXCProvider(keepassxc)
 
 	return m, nil
 }
@@ -164,14 +169,17 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 	// Sorted, so that prompts come in the same order every time.
 	for _, providerName := range slices.Sorted(maps.Keys(byProvider)) {
 		provItems := byProvider[providerName]
+		// One provider that fails must not cost what the others found.
 		provider, err := m.provider(providerName)
 		if err != nil {
-			return nil, err
+			failed = errors.Join(failed, err)
+			continue
 		}
 
 		values, err := provider.Fetch(provItems)
 		if values == nil && err != nil {
-			return nil, fmt.Errorf("fetching from %s: %w", providerName, err)
+			failed = errors.Join(failed, fmt.Errorf("fetching from %s: %w", providerName, err))
+			continue
 		}
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("could not fetch %d of %d secrets from %s:\n%s",

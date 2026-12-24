@@ -1,13 +1,16 @@
 # Secrets
 
 Secrets are referenced inline in [templates](templates.md) and fetched from
-Bitwarden, or from [any password manager with a CLI](#other-password-managers),
-into a local encrypted cache. There is no secrets section in the config — a
-reference in a template is the declaration.
+Bitwarden, 1Password, KeePassXC, or
+[any password manager with a CLI](#other-password-managers), into a local
+encrypted cache. There is no secrets section in the config — a reference in a
+template is the declaration.
 
 ```gotemplate
 {{ bitwarden "github.com" "field" "gh-cli-token" }}
-{{ secret "op read op://Private/github/token" }}
+{{ onepassword "op://Private/github/token" }}
+{{ keepassxc "Work/github" "Password" }}
+{{ secret "pass show github/token" }}
 ```
 
 ## Why a cache
@@ -52,6 +55,9 @@ with a warning by the next full `mate apply` or `mate secrets update`.
 
 - For `bitwarden`, the [Bitwarden CLI](https://bitwarden.com/help/cli/) (`bw`),
   logged in with `bw login`. For `rbw`, use [`secret`](#other-password-managers).
+- For `onepassword`, the [1Password CLI](https://www.1password.dev/cli/) (`op`).
+- For `keepassxc`, `keepassxc-cli`, which comes with KeePassXC, and the
+  [`keepassxc:`](configuration.md#keepassxc) config.
 - For `secret`, whatever its command runs.
 - An age identity, `identity` or `identity_command` in
   [`age:`](configuration.md#age), or [`gpg:`](configuration.md#gpg) recipients,
@@ -118,17 +124,73 @@ sshKey: |
 {{ indent 2 (bitwarden "work-key" "ssh" "private") }}
 ```
 
+## 1Password
+
+```gotemplate
+{{ onepassword "op://<vault>/<item>/<field>" }}
+```
+
+The argument is a
+[secret reference](https://www.1password.dev/cli/secret-reference-syntax/), as
+**Copy Secret Reference** in the 1Password app gives it. The
+query parameters of `op read` work too:
+
+```gotemplate
+{{ onepassword "op://Private/github/token" }}
+{{ onepassword "op://Private/work-ssh/private key?ssh-format=openssh" }}
+```
+
+With the [desktop app integration](https://www.1password.dev/cli/app-integration/),
+the app asks for your approval and statemate adds no question of its own. An
+account you added with `op account add` asks for its password, once per `mate`
+run. To sign in once for several runs, run `eval $(op signin)` yourself. A service
+account or a Connect server needs only its environment variables.
+
+With several accounts, `OP_ACCOUNT` picks one for the whole run. For a single
+reference to another account, use
+[`secret`](#other-password-managers) with `op read --account`.
+
+## KeePassXC
+
+```gotemplate
+{{ keepassxc "<entry>" "<attribute>" }}
+```
+
+`<entry>` is the entry's path in the database, with its groups. `<attribute>` is
+`Password`, `UserName`, `URL`, `Notes`, `Title`, or the name of an additional
+attribute:
+
+```gotemplate
+{{ keepassxc "Work/github" "Password" }}
+{{ keepassxc "Work/github" "api-token" }}
+```
+
+Set the database in the config:
+
+```yaml
+keepassxc:
+  database: ~/Passwords.kdbx
+  key_file: ~/.config/keepassxc/my.key   # only if the database needs one
+```
+
+statemate asks for the database password once per `mate` run and hands it to
+`keepassxc-cli` on its standard input, never on the command line. Without a
+terminal, it reads the password as a line from its own standard input.
+
+A database without a password, or one that needs a YubiKey, works only through
+[`secret`](#other-password-managers), with `keepassxc-cli show` and its
+`--no-password` or `--yubikey` option.
+
 ## Other password managers
 
 `secret` takes one shell command, and its output is the value:
 
 ```gotemplate
-{{ secret "op read op://Private/github/token" }}
 {{ secret "pass show github/token" }}
 {{ secret "rbw get --field token github" }}
 ```
 
-The command runs with `sh -c`, and only when `bitwarden` would read the vault:
+The command runs with `sh -c`, and only when the functions above would read the vault:
 during a fetch, and in `mate init`. Everything else reads the cache. That is the
 difference with [`cmd`](templates.md#statemates-own), which runs on every render.
 
@@ -149,7 +211,7 @@ Password managers can be mixed, also in one template:
 
 ```gotemplate
 github = {{ bitwarden "github.com" "field" "gh-cli-token" }}
-work = {{ secret "op read op://Work/api/token" }}
+work = {{ onepassword "op://Work/api/token" }}
 home = {{ secret "pass show home/api" }}
 ```
 
@@ -157,7 +219,7 @@ To use another one per profile, use a condition. Only the command of the branch
 that is taken runs:
 
 ```gotemplate
-{{ if eq .Profile "work" }}{{ secret "op read op://Work/github/token" }}
+{{ if eq .Profile "work" }}{{ onepassword "op://Work/github/token" }}
 {{- else }}{{ secret "pass show github/token" }}{{ end }}
 ```
 
@@ -188,20 +250,22 @@ mate secrets list              # every reference, with cache status
 mate secrets status            # only those needing a fetch
 ```
 
-The pattern is an exact item name or `secret` command, or a prefix ending in `*`;
+The pattern is an exact item name, `secret` command, 1Password reference or
+KeePassXC entry, or a prefix ending in `*`;
 other glob characters are not supported.
 
 If references name an item or field that does not exist, or a command that fails,
 the fetch names them all and fails. What a failing command printed on stdout is
 never shown. The secrets it did find are saved, and one that failed keeps the value
-it had in the cache.
+it had in the cache. The same goes for a password manager that fails as a whole, as
+after a wrong password: the secrets of the others are still saved.
 
 `mate status` counts secrets needing a fetch as `sN` in `--short`.
 
 ## Discovery
 
-statemate finds references by **rendering every template** with the `bitwarden`
-and `secret` functions replaced by a recorder: `#tmpl` files in active sources, `#tmpl` scripts
+statemate finds references by **rendering every template** with the secret
+functions replaced by a recorder: `#tmpl` files in active sources, `#tmpl` scripts
 in any `.matescripts/`, every source's `.mate.yaml`, and the `run:` steps of
 [hooks](hooks.md). This means a reference inside a conditional is only discovered when that branch is taken under the current
 profile — which is usually what you want, since the other branch's secret is not
@@ -227,7 +291,7 @@ variable instead.
 
 Two mechanisms, for different needs:
 
-- **`bitwarden` and `secret` references** — the value lives in your vault, and only
+- **Secret references**, such as `bitwarden` and `secret` — the value lives in your vault, and only
   a reference is committed. Best for credentials that already belong in a password manager.
 - **[`#enc` files](attributes.md#enc)** — the value is committed as
   ciphertext. Best for files that are wholly secret, like a private key, and

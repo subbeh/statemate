@@ -45,7 +45,7 @@ func (f *fakeProvider) Fetch(items []FetchItem) (map[string]string, error) {
 
 func newTestManager(t *testing.T, enc *encrypt.Encryptor, cachePath string) (*Manager, *fakeProvider) {
 	t.Helper()
-	m, err := NewManager(enc, cachePath)
+	m, err := NewManager(enc, cachePath, nil)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}

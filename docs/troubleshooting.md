@@ -125,8 +125,8 @@ that does not parse.
 
 ### `secrets not configured (run 'mate secrets update')` / `secret not cached`
 
-A template uses `bitwarden` or `secret`, and the cache does not have the value yet. The error
-names the secret as `bitwarden:<item>:<type>:<field>` or `command:<command>`, or
+A template refers to a [secret](secrets.md), and the cache does not have the value yet. The error
+names the secret, as `bitwarden:<item>:<type>:<field>` or `command:<command>`, or
 lists several. Run
 `mate secrets update`. `mate apply` fetches missing secrets itself, but `mate
 eval`, `status`, `diff` and `mate apply <path>` only read the cache.

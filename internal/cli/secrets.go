@@ -24,8 +24,8 @@ var secretsUpdateCmd = &cobra.Command{
 	Use:   "update [pattern]",
 	Short: "Update the secrets cache from providers",
 	Long: `Find every secret reference in templates, scripts and hooks, fetch the values
-from Bitwarden or the command that a reference names, and store them in the
-encrypted cache.
+from Bitwarden, 1Password, KeePassXC or the command that a reference names, and
+store them in the encrypted cache.
 
 Every reference is fetched again, not only missing ones. With a pattern, only
 the item or command with exactly that name is fetched, or every one that starts
@@ -36,7 +36,9 @@ them all and fails. The other secrets are cached, and a failed one keeps the
 value it had.
 
 Needs an age or gpg key to encrypt the cache with. Bitwarden references also need
-the bw CLI, logged in. A locked Bitwarden vault is unlocked for you.`,
+the bw CLI, logged in. A locked Bitwarden vault is unlocked for you. 1Password
+references need the op CLI, and KeePassXC ones keepassxc-cli and
+keepassxc.database in the config.`,
 	Example: `  mate secrets update
   mate secrets update 'github*'`,
 	Args: cobra.MaximumNArgs(1),

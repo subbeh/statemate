@@ -62,10 +62,10 @@ func bootstrapMachine(cmd *cobra.Command, repo repoURL, dir, configName string) 
 
 	b := &bootstrap{cfgPath: filepath.Join(dir, configName), gate: &scripts.Gate{Force: initYes}, skipped: make(map[string]bool)}
 	b.profile, _ = cmd.Flags().GetString("profile")
-	if b.secrets, err = secrets.NewManager(nil, ""); err != nil {
+	if err := b.load(); err != nil {
 		return err
 	}
-	if err := b.load(); err != nil {
+	if b.secrets, err = secrets.NewManager(nil, "", b.env.Config.KeePassXC); err != nil {
 		return err
 	}
 	if err := checkInit(b.env.Config); err != nil {
