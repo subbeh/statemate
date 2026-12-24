@@ -126,10 +126,10 @@ eval`, `status` and `diff` only read the cache.
 The Bitwarden CLI has no account configured. Run `bw login` once; statemate
 handles unlocking after that.
 
-### `conflict on … needs an answer, but there is no terminal to ask on`
+### `conflicts left alone, since nobody answered them`
 
-An unattended apply hit a conflict. Run `mate apply` interactively once, or pass
-`--force` to overwrite. Scripts, hooks and package installs are skipped with a
+An unattended apply hit conflicts. It applied everything else and left the files
+it names alone. Run `mate apply` interactively once, or pass `--force` to overwrite. Scripts, hooks and package installs are skipped with a
 warning in the same situation.
 
 ## Surprises

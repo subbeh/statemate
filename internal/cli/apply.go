@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"charm.land/huh/v2"
@@ -79,12 +78,18 @@ not stop the others, but the apply exits non-zero. A hook that did not run, or
 failed, stays pending and is offered again on the next apply; [n]o settles it.
 See 'mate hooks'.
 
+Any other step that fails stops the apply. The files written until then stay,
+their hooks stay pending, and the next apply goes on from there.
+
 Missing secrets are fetched before anything is written, and missing packages
 are offered for install after the files are written.
 
 A target changed outside mate is a conflict, and is confirmed on its own:
-[o]verwrite, [i]mport into the source, [s]kip, [d]iff, or [a]bort. --force
-overwrites without asking; --dry-run still asks.
+[o]verwrite, [i]mport into the source, [s]kip, [d]iff, or [a]bort. These
+questions come before any script runs or file is written, so [a]bort changes
+nothing. --force overwrites without asking, and --dry-run only lists conflicts.
+Without a terminal to ask on, a conflict is left alone and the rest is applied,
+but the apply exits non-zero.
 
 A file marked '#import' is not prompted about when only its target changed: the
 target is treated as authoritative and copied back into the source. Use it for
@@ -100,299 +105,21 @@ only orphans whose target or recorded source falls inside it are removed.`,
 	ValidArgsFunction: completePendingFiles,
 }
 
-var (
-	dryRun    bool
-	force     bool
-	noScripts bool
-	noConfirm bool
-	list      bool
-	clean     bool
-
-	// assumeYes confirms everything but conflicts, for mate init --yes.
-	assumeYes bool
-)
+var applyFlags applyOptions
 
 func init() {
 	rootCmd.AddCommand(applyCmd)
-	applyCmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be done without making changes")
-	applyCmd.Flags().BoolVar(&force, "force", false, "overwrite conflicting targets and auto-confirm scripts, hooks and package installs")
-	applyCmd.Flags().BoolVar(&noScripts, "no-scripts", false, "skip all scripts")
-	applyCmd.Flags().BoolVar(&noConfirm, "noconfirm", false, "apply without listing the changes and asking first")
-	applyCmd.Flags().BoolVar(&clean, "clean", false, "also remove orphaned files")
-	applyCmd.Flags().BoolVarP(&list, "list", "l", false, "list every file written, and with --dry-run the files and steps of each hook")
+	applyCmd.Flags().BoolVar(&applyFlags.dryRun, "dry-run", false, "show what would be done without making changes")
+	applyCmd.Flags().BoolVar(&applyFlags.force, "force", false, "overwrite conflicting targets and auto-confirm scripts, hooks and package installs")
+	applyCmd.Flags().BoolVar(&applyFlags.noScripts, "no-scripts", false, "skip all scripts")
+	applyCmd.Flags().BoolVar(&applyFlags.noConfirm, "noconfirm", false, "apply without listing the changes and asking first")
+	applyCmd.Flags().BoolVar(&applyFlags.clean, "clean", false, "also remove orphaned files")
+	applyCmd.Flags().BoolVarP(&applyFlags.list, "list", "l", false, "list every file written, and with --dry-run the files and steps of each hook")
 	addScopeFlag(applyCmd)
 }
 
 func runApply(cmd *cobra.Command, args []string) error {
-	env, err := newEnv(cmd)
-	if err != nil {
-		return err
-	}
-	// apply deploys #enc files and fetches secrets, so an identity that fails to
-	// load stops it up front rather than at the first file that needs it.
-	if err := env.CheckDecrypt(); err != nil {
-		return fmt.Errorf("setting up encryption: %w", err)
-	}
-	cfg, profileName, profileChain, enc, tmplCtx := env.Config, env.Profile, env.Chain, env.Enc, env.TmplCtx
-	sourcePaths := env.SourcePaths
-
-	// Narrow the run before anything is applied, so every later phase (secrets,
-	// files, scripts, packages, orphans) sees the same scope.
-	scope, err := scopeFrom(cmd, args)
-	if err != nil {
-		return err
-	}
-
-	// Fetch missing secrets before scanning: a source's .mate.yaml is rendered
-	// during the scan, and one that generates files from secrets fails to
-	// render on a fresh machine whose cache does not have them yet. Discovery
-	// reads .mate.yaml unrendered, so it does not depend on the cache itself.
-	//
-	// A file-scoped run deploys files and nothing else, so it does not reach
-	// out to fetch secrets. Source scope still does, since its templates may
-	// need them.
-	if env.Secrets != nil && scope.Path == "" {
-		if err := fetchMissingSecrets(cfg, env.Secrets, enc, profileName, scope.FilterSourcePaths(sourcePaths), dryRun, list); err != nil {
-			return err
-		}
-	}
-
-	p, err := env.Plan()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = p.Close() }()
-
-	if p.Tree.HasConflicts() {
-		printConflicts(p.Tree, color.RedString("Error:"))
-		return fmt.Errorf("resolve conflicts before applying")
-	}
-
-	// Orphans come from the full tree: once narrowed, every file outside the
-	// scope would look orphaned.
-	var orphans []string
-	if clean {
-		if orphans, err = p.Orphans(); err != nil {
-			return err
-		}
-	}
-
-	if err := p.Narrow(scope); err != nil {
-		return err
-	}
-	tree := p.Tree
-
-	// Narrow the source paths too. Secret discovery walks these directly, so
-	// leaving them unfiltered would make a scoped run fetch secrets for
-	// templates it is never going to render.
-	//
-	// Hooks are the exception: they are collected from every active source,
-	// since a script: step may name a script anywhere in the repository and a
-	// source's own hooks live in its .mate.yaml. Only the files the scoped run
-	// writes decide which of them trigger.
-	allSourcePaths := sourcePaths
-	sourcePaths = scope.FilterSourcePaths(sourcePaths)
-
-	// Collect hooks before fetching secrets, running scripts, or writing files,
-	// so a broken hook stops the apply before it has done anything. Every
-	// script is discovered, so hooks can resolve their script: steps, but only
-	// those the scope allows run as #before/#after scripts.
-	hookSet, discovered, err := collectHooks(cfg, allSourcePaths, env.Scanner)
-	if err != nil {
-		return err
-	}
-	allScripts := scopedScripts(discovered, scope)
-
-	db, err := p.DB()
-	if err != nil {
-		return err
-	}
-	if orphans, err = scopedOrphans(orphans, scope, db, allSourcePaths, cfg.SourceDir()); err != nil {
-		return err
-	}
-
-	// Compute pending changes before applying anything, so #onchange scripts see
-	// the same set whether they run #before or #after -- once apply has written
-	// the files there are no pending changes left to detect.
-	pending, err := p.Changes(false)
-	if err != nil {
-		return err
-	}
-	// Ask for sudo now, so targets only root can read are listed and confirmed too.
-	if !dryRun && len(pending.Skipped) > 0 {
-		if pending, err = p.Changes(true); err != nil {
-			return err
-		}
-	}
-
-	if !dryRun && !noConfirm && !force && !assumeYes && (len(pending.Changes) > 0 || len(orphans) > 0) {
-		printChanges(pending.Changes)
-		for _, o := range orphans {
-			fmt.Printf("%s %s\n", color.RedString("-"), util.ShortenPath(o))
-		}
-		ok, selection, err := confirmApply(pending.Changes, orphans, tmplCtx, enc, cfg.DiffTool)
-		if errors.Is(err, util.ErrInterrupted) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("no terminal to confirm on; use --noconfirm to apply without asking")
-		}
-		if !ok {
-			return nil
-		}
-		if selection != nil {
-			tree = tree.Select(selection)
-			pending.Changes = slices.DeleteFunc(pending.Changes, func(c *target.Change) bool { return !selection[c.Entry.TargetPath] })
-			orphans = slices.DeleteFunc(orphans, func(o string) bool { return !selection[o] })
-		}
-	}
-
-	executor := scripts.NewExecutor(db, tmplCtx, dryRun).
-		WithConfirmation(force || assumeYes, noScripts).
-		WithChangedSources(changedSources(pending.Changes))
-
-	beforeScripts := allScripts.Automatic().ByProfile(profileChain).ByTiming(scripts.TimingBefore)
-	beforeScripts.Sort()
-
-	if len(beforeScripts) > 0 {
-		if dryRun {
-			fmt.Println(bold("Running before scripts..."))
-		}
-		res, err := executor.Execute(beforeScripts)
-		if err != nil {
-			return err
-		}
-		warnSkippedScripts(res)
-
-		// Reload config and template context after before scripts
-		// (scripts may generate var_files like secrets)
-		if !dryRun {
-			if err := env.Reload(); err != nil {
-				return err
-			}
-			cfg = env.Config
-		}
-	}
-
-	applier := target.NewApplier(db, tmplCtx, enc, dryRun, force, list)
-	applier.DiffTool = cfg.DiffTool
-	result, err := applier.Apply(tree)
-	if err != nil {
-		return err
-	}
-
-	// The files are written now, so the hooks they trigger will not trigger
-	// again. Record them as pending before anything else can stop the apply --
-	// a package prompt, a hook prompt, Ctrl-C -- and offer the hooks an earlier
-	// apply left pending alongside them.
-	pendingHooks, err := db.PendingHooks()
-	if err != nil {
-		return fmt.Errorf("reading pending hooks: %w", err)
-	}
-	// Orphans go once the files are written, so their hooks run with the
-	// others. A failed removal does not stop the apply, which still fails.
-	changed := hookChanges(result.Written, allSourcePaths)
-	var removed int
-	var cleanErr error
-	for _, o := range orphans {
-		if dryRun {
-			fmt.Printf("Would remove %s\n", util.ShortenPath(o))
-			changed = append(changed, orphanChange(db, o, allSourcePaths))
-			continue
-		}
-		c, err := removeOrphan(db, o, allSourcePaths)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s %v\n", color.RedString("Error:"), err)
-			cleanErr = errors.Join(cleanErr, err)
-			continue
-		}
-		changed = append(changed, c)
-		removed++
-	}
-	triggered := hookSet.WithPending(hookSet.Trigger(changed, profileChain), pendingHooks, profileChain)
-	if !dryRun {
-		for _, t := range triggered {
-			if err := db.SetPendingHook(t.Name, t.Files); err != nil {
-				return fmt.Errorf("recording pending hook %s: %w", t.Name, err)
-			}
-		}
-	}
-
-	if err := promptMissingPackages(cfg, profileName, sourcePaths, tmplCtx, dryRun, force || assumeYes, scope); err != nil {
-		return err
-	}
-
-	hookRunner := hooks.NewRunner(executor, tmplCtx, hooks.Options{
-		DryRun:       dryRun,
-		Verbose:      list,
-		Force:        force || assumeYes,
-		NoScripts:    noScripts,
-		ProfileChain: profileChain,
-	})
-	hookDB := db
-	if dryRun {
-		hookDB = nil // a dry run neither records nor clears pending hooks
-	}
-	hookRes, err := runTriggeredHooks(hookRunner, triggered, hookDB, list || dryRun)
-	if err != nil {
-		return err
-	}
-
-	afterScripts := allScripts.Automatic().ByProfile(profileChain).ByTiming(scripts.TimingAfter)
-	afterScripts.Sort()
-
-	if len(afterScripts) > 0 {
-		if dryRun {
-			fmt.Println(bold("Running after scripts..."))
-		}
-		res, err := executor.Execute(afterScripts)
-		if err != nil {
-			return err
-		}
-		warnSkippedScripts(res)
-	}
-
-	if dryRun {
-		fmt.Printf("\nDry run: %d files would be applied", result.Applied)
-		if result.Imported > 0 {
-			fmt.Printf(", %d imported", result.Imported)
-		}
-		if len(orphans) > 0 {
-			fmt.Printf(", %d removed", len(orphans))
-		}
-		fmt.Printf(", %d unchanged\n", result.Skipped)
-		if n := len(result.Unreadable); n > 0 {
-			fmt.Fprintf(os.Stderr, "%s %d file(s) skipped (permission denied, apply asks for sudo)\n", color.YellowString("Warning:"), n)
-		}
-	} else {
-		parts := []string{}
-		if result.Applied > 0 {
-			parts = append(parts, fmt.Sprintf("applied %d", result.Applied))
-		}
-		if result.Imported > 0 {
-			parts = append(parts, fmt.Sprintf("imported %d", result.Imported))
-		}
-		if removed > 0 {
-			parts = append(parts, fmt.Sprintf("removed %d", removed))
-		}
-		if result.Skipped > 0 {
-			parts = append(parts, fmt.Sprintf("%d unchanged", result.Skipped))
-		}
-		if len(parts) == 0 {
-			fmt.Println("Nothing to do")
-		} else {
-			fmt.Println(color.GreenString(strings.Join(parts, ", ")))
-		}
-	}
-
-	var unreadErr error
-	if !dryRun && len(result.Unreadable) > 0 {
-		unreadErr = fmt.Errorf("not applied, since the current content could not be read even with sudo (use --force to overwrite): %s", strings.Join(result.Unreadable, ", "))
-	}
-
-	// A failed hook does not stop the other hooks or the #after scripts, but
-	// the run still fails.
-	return errors.Join(cleanErr, unreadErr, hookRes.Err())
+	return applyWith(cmd, args, applyFlags)
 }
 
 // scopedOrphans keeps the orphans inside the scope, matched by their target and

@@ -769,41 +769,17 @@ func TestEncryptedWithoutIdentityErrors(t *testing.T) {
 	}
 }
 
-// With no terminal (cron, CI, ssh host 'mate apply'), a conflict cannot be
-// answered. The error has to say so and point at --force: it used to be a bare
-// "EOF", which reads like a corrupt file rather than a missing answer.
-func TestPromptConflict_NoTerminalExplainsItself(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = w.Close()
-	orig := os.Stdin
-	os.Stdin = r
-	t.Cleanup(func() { os.Stdin = orig })
-
-	a := &Applier{}
-	_, err = a.promptConflict(&Change{Entry: &source.Entry{TargetPath: "/home/u/.zshrc"}})
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-	for _, want := range []string{"/home/u/.zshrc", "no terminal", "--force"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not mention %q", err, want)
-		}
-	}
-}
-
-// Templates and #link sources drop [i]mport from the conflict prompt; the prompt
+// Templates, #link and generate: sources drop [i]mport from the conflict prompt; the prompt
 // has to say why, or the option just seems to be missing.
 func TestPromptConflict_ExplainsMissingImport(t *testing.T) {
 	for name, tc := range map[string]struct {
-		attrs source.Attrs
+		entry source.Entry
 		want  string
 	}{
-		"template": {source.Attrs{Template: true}, "Source is a template"},
-		"link":     {source.Attrs{Symlink: true}, "Source is a #link"},
-		"plain":    {source.Attrs{}, ""},
+		"template":  {source.Entry{Attrs: source.Attrs{Template: true}}, "Source is a template"},
+		"link":      {source.Entry{Attrs: source.Attrs{Symlink: true}}, "Source is a #link"},
+		"generated": {source.Entry{Generated: true}, "Source is a generate: entry"},
+		"plain":     {source.Entry{}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, w, err := os.Pipe()
@@ -816,8 +792,8 @@ func TestPromptConflict_ExplainsMissingImport(t *testing.T) {
 			t.Cleanup(func() { os.Stdin = orig })
 
 			a := &Applier{}
-			entry := &source.Entry{TargetPath: "/home/u/.zshrc", SourcePath: "/src/dot_zshrc", Attrs: tc.attrs}
-			out := captureStdout(t, func() { _, _ = a.promptConflict(&Change{Entry: entry}) })
+			tc.entry.TargetPath, tc.entry.SourcePath = "/home/u/.zshrc", "/src/dot_zshrc"
+			out := captureStdout(t, func() { _, _ = a.promptConflict(&Change{Entry: &tc.entry}) })
 			if tc.want == "" {
 				if strings.Contains(out, "cannot be imported") || !strings.Contains(out, "[i]mport") {
 					t.Errorf("plain file prompt changed:\n%s", out)

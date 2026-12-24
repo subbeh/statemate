@@ -133,7 +133,6 @@ func mateInit(t *testing.T, args ...string) (string, error) {
 			_ = f.Value.Set(f.DefValue)
 			f.Changed = false
 		})
-		assumeYes = false
 	}()
 	return execute(t, append([]string{"init"}, args...)...)
 }
@@ -395,7 +394,7 @@ func TestInitYesKeepsConflictingTarget(t *testing.T) {
 	writeFile(t, target, "mine\n", 0644)
 	withStdin(t, "")
 
-	if out, err := mateInit(t, "--yes", "--force", "alice"); err == nil || !strings.Contains(err.Error(), "conflict on") {
+	if out, err := mateInit(t, "--yes", "--force", "alice"); err == nil || !strings.Contains(err.Error(), "conflicts left alone") {
 		t.Errorf("init: %v\n%s", err, out)
 	}
 	if got := read(t, target); got != "mine\n" {

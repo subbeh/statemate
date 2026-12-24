@@ -98,21 +98,35 @@ hooks:
 // apply runs mate apply with --force, so hooks run without a terminal.
 func (r *hookRepo) apply(t *testing.T, args []string, sourceFlag string) error {
 	t.Helper()
-	cmd := &cobra.Command{Use: "apply", RunE: runApply}
+	return r.applyWith(t, args, sourceFlag, applyOptions{force: true})
+}
+
+func (r *hookRepo) applyWith(t *testing.T, args []string, sourceFlag string, opts applyOptions) error {
+	t.Helper()
+	cmd := &cobra.Command{}
 	cmd.Flags().String("config", "", "")
 	cmd.Flags().String("profile", "", "")
 	addScopeFlag(cmd)
-	if sourceFlag != "" {
-		if err := cmd.Flags().Set(scopeFlagName, sourceFlag); err != nil {
-			t.Fatal(err)
-		}
+	if err := cmd.Flags().Set(scopeFlagName, sourceFlag); err != nil {
+		t.Fatal(err)
 	}
+	return applyWith(cmd, args, opts)
+}
 
-	origForce := force
-	force = true
-	defer func() { force = origForce }()
-
-	return runApply(cmd, args)
+// output returns what fn prints to stdout and stderr.
+func output(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = w, w
+	fn()
+	os.Stdout, os.Stderr = stdout, stderr
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	return string(out)
 }
 
 func (r *hookRepo) ran(name string) bool {
@@ -265,30 +279,11 @@ func TestApply_DiffAtConfirmPrompt(t *testing.T) {
 			r := newHookRepo(t, "sources: [other]\n")
 			withStdin(t, tc.input)
 
-			origNoScripts := noScripts
-			noScripts = true
-			defer func() { noScripts = origNoScripts }()
-
-			cmd := &cobra.Command{Use: "apply", RunE: runApply}
-			cmd.Flags().String("config", "", "")
-			cmd.Flags().String("profile", "", "")
-			addScopeFlag(cmd)
-
-			stdoutR, stdoutW, err := os.Pipe()
+			var err error
+			got := output(t, func() { err = r.applyWith(t, nil, "", applyOptions{noScripts: true}) })
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("apply failed: %v", err)
 			}
-			origOut := os.Stdout
-			os.Stdout = stdoutW
-			runErr := runApply(cmd, nil)
-			os.Stdout = origOut
-			_ = stdoutW.Close()
-			out, _ := io.ReadAll(stdoutR)
-
-			if runErr != nil {
-				t.Fatalf("apply failed: %v", runErr)
-			}
-			got := string(out)
 			if n := strings.Count(got, "Apply these changes?"); n != 2 {
 				t.Errorf("want the prompt twice, got %d:\n%s", n, got)
 			}
@@ -332,26 +327,11 @@ func TestApply_SelectAtConfirmPrompt(t *testing.T) {
 		return []string{target("other/other.txt")}, nil
 	}
 
-	clean = true
-	defer func() { clean = false }()
 	withStdin(t, "s\n")
-	cmd := &cobra.Command{Use: "apply", RunE: runApply}
-	cmd.Flags().String("config", "", "")
-	cmd.Flags().String("profile", "", "")
-	addScopeFlag(cmd)
-
-	stderrR, stderrW, err := os.Pipe()
+	var err error
+	out := output(t, func() { err = r.applyWith(t, nil, "", applyOptions{clean: true}) })
 	if err != nil {
-		t.Fatal(err)
-	}
-	origErr := os.Stderr
-	os.Stderr = stderrW
-	runErr := runApply(cmd, nil)
-	os.Stderr = origErr
-	_ = stderrW.Close()
-	stderr, _ := io.ReadAll(stderrR)
-	if runErr != nil {
-		t.Fatalf("apply failed: %v", runErr)
+		t.Fatalf("apply failed: %v", err)
 	}
 
 	want := []string{"~/.config/app/app.conf (new)", "~/.config/other/other.txt (new)", "~/.config/gone/old.txt (remove)"}
@@ -365,8 +345,8 @@ func TestApply_SelectAtConfirmPrompt(t *testing.T) {
 	}
 
 	// Without a terminal a due script is named in a warning instead of run.
-	if got := string(stderr); !strings.Contains(got, "other-changed.sh") || strings.Contains(got, "app-changed.sh") {
-		t.Errorf("want only other-changed.sh due, got:\n%s", got)
+	if !strings.Contains(out, "other-changed.sh") || strings.Contains(out, "app-changed.sh") {
+		t.Errorf("want only other-changed.sh due, got:\n%s", out)
 	}
 
 	db, err := state.Open("")
@@ -478,15 +458,7 @@ age:
     content: '{{ bitwarden "api" "field" "token" }}'
 `, 0644)
 
-	cmd := &cobra.Command{Use: "apply", RunE: runApply}
-	cmd.Flags().String("config", "", "")
-	cmd.Flags().String("profile", "", "")
-	addScopeFlag(cmd)
-	origForce := force
-	force = true
-	defer func() { force = origForce }()
-
-	if err := runApply(cmd, nil); err != nil {
+	if err := (&hookRepo{}).apply(t, nil, ""); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(home, ".config", "app", "token"))
@@ -531,13 +503,11 @@ func TestApply_CleanRemovesInScopeOrphans(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			clean = true
-			defer func() { clean = false }()
 			var args []string
 			for _, a := range tc.args {
 				args = append(args, strings.Replace(a, "HOME", r.home, 1))
 			}
-			if err := r.apply(t, args, tc.source); err != nil {
+			if err := r.applyWith(t, args, tc.source, applyOptions{force: true, clean: true}); err != nil {
 				t.Fatalf("apply --clean failed: %v", err)
 			}
 
@@ -609,24 +579,9 @@ chmod 700 "$LOCKED"; "$@"; rc=$?; chmod 000 "$LOCKED"; exit $rc
 			}
 			t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
 
-			noConfirm = tc.noConfirm
-			defer func() { noConfirm = false }()
 			withStdin(t, "n\n")
-			cmd := &cobra.Command{Use: "apply", RunE: runApply}
-			cmd.Flags().String("config", "", "")
-			cmd.Flags().String("profile", "", "")
-			addScopeFlag(cmd)
-			rd, w, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			origOut := os.Stdout
-			os.Stdout = w
-			err = runApply(cmd, nil)
-			os.Stdout = origOut
-			_ = w.Close()
-			b, _ := io.ReadAll(rd)
-			out := string(b)
+			var err error
+			out := output(t, func() { err = r.applyWith(t, nil, "", applyOptions{noConfirm: tc.noConfirm}) })
 
 			if tc.noConfirm {
 				if err == nil || !strings.Contains(err.Error(), "app.conf") {
@@ -640,6 +595,146 @@ chmod 700 "$LOCKED"; "$@"; rc=$?; chmod 000 "$LOCKED"; exit $rc
 			}
 			if got, _ := os.ReadFile(target); string(got) != "by hand\n" {
 				t.Errorf("target was overwritten with %q", got)
+			}
+		})
+	}
+}
+
+// zz.txt was edited by hand, and is written after app.conf, whose hook is due.
+func newConflictRepo(t *testing.T) (r *hookRepo, conflict string) {
+	t.Helper()
+	r = newHookRepo(t, "sources: [app]\n")
+	writeFile(t, filepath.Join(r.dir, "app", ".config", "app", "zz.txt"), "source\n", 0644)
+	writeFile(t, filepath.Join(r.dir, ".matescripts", "early.sh#always#before#noconfirm"), "#!/bin/sh\ntouch \"$MARKS/early\"\n", 0755)
+	conflict = filepath.Join(r.home, ".config", "app", "zz.txt")
+	writeFile(t, conflict, "by hand\n", 0644)
+	return r, conflict
+}
+
+// Conflicts are settled before any script runs or file is written.
+func TestApply_ConflictsComeFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name, input string
+		opts        applyOptions
+		wantErr     string
+		written     bool   // app.conf, and the #before script ran
+		conflict    string // content of zz.txt afterwards
+	}{
+		{name: "abort", input: "y\na\n", wantErr: "aborted by user", conflict: "by hand\n"},
+		{name: "skip", input: "y\ns\n", written: true, conflict: "by hand\n"},
+		{name: "overwrite", input: "y\no\n", written: true, conflict: "source\n"},
+		{name: "nobody to ask", opts: applyOptions{noConfirm: true}, wantErr: "zz.txt", written: true, conflict: "by hand\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, conflict := newConflictRepo(t)
+			withStdin(t, tc.input)
+			err := r.applyWith(t, nil, "", tc.opts)
+			if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("error = %v, want %q", err, tc.wantErr)
+			}
+			if _, err := os.Stat(filepath.Join(r.home, ".config", "app", "app.conf")); (err == nil) != tc.written {
+				t.Errorf("app.conf written = %v, want %v", err == nil, tc.written)
+			}
+			if r.ran("early") != tc.written {
+				t.Errorf("#before script ran = %v, want %v", r.ran("early"), tc.written)
+			}
+			if got, _ := os.ReadFile(conflict); string(got) != tc.conflict {
+				t.Errorf("zz.txt = %q, want %q", got, tc.conflict)
+			}
+		})
+	}
+}
+
+// A #before script can change a variable, and so turn a file that matched into a
+// conflict. That one is asked about after the script, still before any write.
+func TestApply_ConflictFromBeforeScript(t *testing.T) {
+	for _, tc := range []struct{ name, input, wantErr, content string }{
+		{"overwrite", "y\no\n", "", "new\n"},
+		{"abort", "y\na\n", "aborted by user", "old\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHookRepo(t, "sources: [app]\nvar_files: [vars.yaml]\nvariables: {token: old}\n")
+			writeFile(t, filepath.Join(r.dir, ".matescripts", "gen.sh#always#before#noconfirm"),
+				"#!/bin/sh\necho 'token: new' > \"$STATEMATE_DIR/vars.yaml\"\n", 0755)
+			writeFile(t, filepath.Join(r.dir, "app", ".zz#tmpl"), "{{ .Vars.token }}\n", 0644)
+			target := filepath.Join(r.home, ".zz")
+			writeFile(t, target, "old\n", 0644)
+			withStdin(t, tc.input)
+
+			err := r.applyWith(t, nil, "", applyOptions{})
+			if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("error = %v, want %q", err, tc.wantErr)
+			}
+			if got, _ := os.ReadFile(target); string(got) != tc.content {
+				t.Errorf(".zz = %q, want %q", got, tc.content)
+			}
+			_, err = os.Stat(filepath.Join(r.home, ".config", "app", "app.conf"))
+			if written := err == nil; written != (tc.wantErr == "") {
+				t.Errorf("app.conf written = %v", written)
+			}
+		})
+	}
+}
+
+func TestApply_DryRunListsConflicts(t *testing.T) {
+	r, conflict := newConflictRepo(t)
+	withStdin(t, "")
+	var err error
+	out := output(t, func() { err = r.applyWith(t, nil, "", applyOptions{dryRun: true}) })
+	if err != nil || !strings.Contains(out, "! "+conflict) || !strings.Contains(out, "1 files would be applied, 1 in conflict") {
+		t.Errorf("want zz.txt listed as a conflict, got error %v and:\n%s", err, out)
+	}
+}
+
+// A phase that fails ends the run, but the hooks of files already written stay
+// pending, and the summary and the files left alone are still reported.
+func TestApply_FailureLosesNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: every directory is writable")
+	}
+	for _, tc := range []struct {
+		name, mateYAML, wantErr string
+		prepare                 func(t *testing.T, r *hookRepo)
+	}{
+		{"write", "sources: [app]\n", "zzdir", func(t *testing.T, r *hookRepo) {
+			writeFile(t, filepath.Join(r.dir, "app", ".zzdir", "f"), "x\n", 0644)
+			dir := filepath.Join(r.home, ".zzdir")
+			if err := os.Mkdir(dir, 0555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0755) })
+		}},
+		{"owner", "sources: [app]\n", "no-such-user", func(t *testing.T, r *hookRepo) {
+			src := filepath.Join(r.dir, "app", ".config", "app", "app.conf")
+			if err := os.Rename(src, src+"#owner:no-such-user"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"package", "sources: [app]\npackages: [{tool: brew}]\n", "installing packages", func(*testing.T, *hookRepo) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHookRepo(t, tc.mateYAML)
+			writeFile(t, filepath.Join(r.dir, "app", ".aa"), "source\n", 0644)
+			writeFile(t, filepath.Join(r.home, ".aa"), "by hand\n", 0644)
+			bin := t.TempDir()
+			writeFile(t, filepath.Join(bin, "sudo"), "#!/bin/sh\nexit 1\n", 0755)
+			writeFile(t, filepath.Join(bin, "brew"), "#!/bin/sh\n[ \"$1\" != install ]\n", 0755)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			tc.prepare(t, r)
+			withStdin(t, "")
+
+			var err error
+			out := output(t, func() { err = r.applyWith(t, nil, "", applyOptions{yes: true}) })
+			for _, want := range []string{tc.wantErr, filepath.Join(r.home, ".aa")} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("error should name %q, got %v", want, err)
+				}
+			}
+			if tc.name != "owner" && !strings.Contains(out, "applied 1") {
+				t.Errorf("want a summary, got:\n%s", out)
+			}
+			if pending := pendingHookNames(t); pending != "app/own" || r.ran("app-own") {
+				t.Errorf("pending hooks = %q, ran = %v; want app/own pending", pending, r.ran("app-own"))
 			}
 		})
 	}

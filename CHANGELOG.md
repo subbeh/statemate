@@ -8,9 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `mate apply` asks about every conflict right after you confirm the changes, before any script runs or file is written, so `[a]bort` leaves everything as it was. It asked while writing, with earlier files already in place
+- Without a terminal to ask on, `mate apply` leaves conflicts alone, applies the rest and fails at the end, naming them. It stopped at the first one, with some files written
+- `mate apply --dry-run` lists conflicts with `!` and counts them, instead of asking what to do with each
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- When a write, package install or script fails, `mate apply` no longer forgets the hooks of the files it had already written: they stay pending for the next apply. It also still prints the summary, and names the files it left alone
+- The conflict prompt no longer offers `[i]mport` for a `generate:` entry, where it always failed
 - `mate delete` and `mate rename` change the source last. When a target could not be changed, for example because sudo was refused, the source was already deleted or renamed; now it is untouched and the command can be run again
 - `mate delete` and `mate rename` change every target of a file that a `targets` key deploys to several places. Only the first one was deleted or renamed
 - `mate delete` and `mate rename` use sudo for a target you cannot change yourself

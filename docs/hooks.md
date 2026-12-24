@@ -122,8 +122,9 @@ Only what actually reached the disk counts. These do not trigger hooks:
 - `#import` files, which are copied back into the source rather than deployed
 - Conflicts answered with `[s]kip`
 
-A write that fails aborts the whole apply, so no hooks or `#after` scripts run
-after it.
+A write or package install that fails stops the apply, so no hooks or `#after`
+scripts run after it. The hooks of the files already written stay pending and are
+offered by the next apply.
 
 Scoped runs (`mate apply <path>`, `mate apply --source <name>`) trigger hooks for
 the files they wrote.

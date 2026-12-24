@@ -3,7 +3,6 @@ package target
 import (
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/user"
@@ -22,6 +21,14 @@ import (
 type Applier struct {
 	// DiffTool is the external tool a conflict's [d]iff runs, empty for diff -u.
 	DiffTool string
+	// OnWritten is called for each file whose content was written, or would be under
+	// dry-run. A mode-only fix is left out: a hook has nothing to react to.
+	OnWritten func(*source.Entry) error
+
+	// answers holds what AskConflicts was told, by target. Empty means that
+	// nobody could answer.
+	answers    map[string]string
+	unattended bool
 
 	db      *state.DB
 	tmplCtx *template.Context
@@ -37,12 +44,10 @@ type ApplyResult struct {
 	Imported int
 	Errors   []error
 	DryRun   bool
-	// Written lists the files whose content was written (or, under dry-run,
-	// would be). Mode-only fixes are left out: nothing on disk changed that a
-	// hook would need to react to.
-	Written []*source.Entry
 	// Unreadable lists the targets left alone because they could not be compared.
 	Unreadable []string
+	// Conflicts lists the conflicts left alone because nobody answered them.
+	Conflicts []string
 }
 
 type ChangeStatus int
@@ -103,9 +108,42 @@ func NewApplier(db *state.DB, tmplCtx *template.Context, enc *encrypt.AgeEncrypt
 		dryRun:  dryRun,
 		force:   force,
 		list:    list,
+		answers: make(map[string]string),
 	}
 }
 
+// AskConflicts asks what to do with each conflict, so that Apply can write without
+// asking. One it asked about before is not asked again. Without a terminal to ask
+// on, Apply leaves the conflicts alone.
+func (a *Applier) AskConflicts(changes []*Change) error {
+	if a.force || a.dryRun {
+		return nil
+	}
+	for _, c := range changes {
+		path := c.Entry.TargetPath
+		if _, asked := a.answers[path]; asked || c.Status != StatusConflict {
+			continue
+		}
+		var answer string
+		if !a.unattended {
+			var err error
+			answer, err = a.promptConflict(c)
+			if errors.Is(err, util.ErrInterrupted) {
+				return err
+			}
+			a.unattended = err != nil
+		}
+		if answer == "abort" {
+			return errors.New("aborted by user")
+		}
+		slog.Debug("conflict", "target", path, "action", answer)
+		a.answers[path] = answer
+	}
+	return nil
+}
+
+// Apply writes what differs from the sources. The result counts what was done,
+// also when an error stopped it halfway.
 func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 	result := &ApplyResult{DryRun: a.dryRun}
 
@@ -135,7 +173,7 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 			continue
 		}
 		if err := makeDir(dir); err != nil {
-			return nil, fmt.Errorf("creating directory %s: %w", dir.TargetPath, err)
+			return result, fmt.Errorf("creating directory %s: %w", dir.TargetPath, err)
 		}
 		// Creating an empty directory is the whole point of its entry, so it counts
 		// towards the summary -- as it already does under --dry-run.
@@ -151,7 +189,7 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 	for _, entry := range tree.Files() {
 		change, err := computeChange(entry, a.db, &ComputeOpts{TmplCtx: a.tmplCtx, Enc: a.enc})
 		if err != nil {
-			return nil, fmt.Errorf("checking %s: %w", entry.SourcePath, err)
+			return result, fmt.Errorf("checking %s: %w", entry.SourcePath, err)
 		}
 
 		switch change.Status {
@@ -163,7 +201,7 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 			// Content matches target, just need to update state DB
 			if !a.dryRun {
 				if err := saveRecord(entry, change.NewHash, change.applyHash, a.db); err != nil {
-					return nil, fmt.Errorf("recording state for %s: %w", entry.SourcePath, err)
+					return result, fmt.Errorf("recording state for %s: %w", entry.SourcePath, err)
 				}
 			}
 			result.Skipped++
@@ -183,7 +221,7 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 				fmt.Printf("Would import %s -> %s\n", util.ShortenPath(entry.TargetPath), entry.SourcePath)
 			} else {
 				if err := a.importFile(entry); err != nil {
-					return nil, fmt.Errorf("importing %s: %w", entry.TargetPath, err)
+					return result, fmt.Errorf("importing %s: %w", entry.TargetPath, err)
 				}
 				fmt.Printf("%s %s (imported)\n", color.CyanString("←"), util.ShortenPath(entry.TargetPath))
 			}
@@ -192,27 +230,23 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 
 		case StatusConflict:
 			if !a.force {
-				action, err := a.promptConflict(change)
-				if err != nil {
-					return nil, err
-				}
-				slog.Debug("conflict", "target", entry.TargetPath, "action", action)
-				switch action {
+				switch a.answers[entry.TargetPath] {
+				case "overwrite":
 				case "skip":
 					result.Skipped++
 					continue
-				case "abort":
-					return nil, fmt.Errorf("aborted by user")
 				case "import":
-					if a.dryRun {
-						fmt.Printf("Would import %s -> %s\n", entry.TargetPath, entry.SourcePath)
-					} else {
-						if err := a.importFile(entry); err != nil {
-							return nil, fmt.Errorf("importing %s: %w", entry.TargetPath, err)
-						}
-						fmt.Printf("Imported %s -> %s\n", entry.TargetPath, entry.SourcePath)
+					if err := a.importFile(entry); err != nil {
+						return result, fmt.Errorf("importing %s: %w", entry.TargetPath, err)
 					}
+					fmt.Printf("Imported %s -> %s\n", entry.TargetPath, entry.SourcePath)
 					result.Imported++
+					continue
+				default:
+					if a.dryRun {
+						a.printChange(change)
+					}
+					result.Conflicts = append(result.Conflicts, entry.TargetPath)
 					continue
 				}
 			}
@@ -221,26 +255,37 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 		if a.dryRun {
 			a.printChange(change)
 			result.Applied++
-			if !change.PermOnly {
-				result.Written = append(result.Written, entry)
+			if err := a.written(change); err != nil {
+				return result, err
 			}
 			continue
 		}
 
 		if err := a.applyFile(entry, change.NewHash); err != nil {
-			return nil, fmt.Errorf("applying %s: %w", entry.SourcePath, err)
+			// The content can be in place all the same, as when setting its owner failed.
+			if hash, hashErr := hashTarget(entry.TargetPath); hashErr == nil && hash == change.applyHash {
+				err = errors.Join(err, a.written(change))
+			}
+			return result, fmt.Errorf("applying %s: %w", entry.SourcePath, err)
 		}
 		slog.Info("wrote", "target", entry.TargetPath, "status", change.Status)
 		if a.list {
 			a.printChange(change)
 		}
 		result.Applied++
-		if !change.PermOnly {
-			result.Written = append(result.Written, entry)
+		if err := a.written(change); err != nil {
+			return result, err
 		}
 	}
 
 	return result, nil
+}
+
+func (a *Applier) written(change *Change) error {
+	if change.PermOnly || a.OnWritten == nil {
+		return nil
+	}
+	return a.OnWritten(change.Entry)
 }
 
 func (a *Applier) applyFile(entry *source.Entry, sourceHash string) error {
@@ -293,8 +338,10 @@ func (a *Applier) promptConflict(change *Change) (string, error) {
 
 	// Importing a #link would write the target's content through the source
 	// link, into whatever it points at.
-	canImport := !change.Entry.Attrs.Template && !change.Entry.Attrs.Symlink
+	canImport := !change.Entry.Attrs.Template && !change.Entry.Attrs.Symlink && !change.Entry.Generated
 	switch {
+	case change.Entry.Generated:
+		fmt.Printf("  Source is a generate: entry, so it cannot be imported; edit it in the .mate.yaml of %s\n", util.ShortenPath(change.Entry.SourceDir))
 	case change.Entry.Attrs.Template:
 		fmt.Printf("  Source is a template, so it cannot be imported; edit it with 'mate edit %s'\n", util.ShortenPath(change.Entry.TargetPath))
 	case change.Entry.Attrs.Symlink:
@@ -312,11 +359,6 @@ func (a *Applier) promptConflict(change *Change) (string, error) {
 		char, err := util.ReadKey()
 		if err != nil {
 			fmt.Println()
-			// No terminal to answer on. A bare "EOF" read like a damaged file;
-			// say what is missing and how an unattended run gets past it.
-			if errors.Is(err, io.EOF) {
-				return "", fmt.Errorf("conflict on %s needs an answer, but there is no terminal to ask on (use --force to overwrite)", change.Entry.TargetPath)
-			}
 			return "", err
 		}
 
