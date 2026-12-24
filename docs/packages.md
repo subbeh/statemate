@@ -56,7 +56,9 @@ removes them. `npx` runs a package without installing it, so it is not a manager
 Homebrew casks are `brew` packages too; there is no separate `cask` manager.
 
 A manager that is not available is ignored entirely, so one config can serve both
-a macOS and an Arch machine. A package that resolves to the same manager and name
+a macOS and an Arch machine. One that is available but fails to say what is
+installed is skipped with a warning that names it: nothing is installed or removed
+for it, and the other managers go on. `mate packages apply` then exits non-zero. A package that resolves to the same manager and name
 in several places is listed once, with every place that declared it.
 
 ### Homebrew taps
@@ -92,8 +94,9 @@ aur_helper: paru
 
 Without either helper, `aur` packages are ignored, like any unavailable manager.
 
-AUR packages are queried separately from native ones, so an AUR package is not
-reported as an unexpected extra under pacman.
+pacman and the AUR share one database, so a package declared for either is
+installed whichever of them supplied it. It stays so when it moves from the AUR to
+the official repositories or back, and `--prune` keeps it.
 
 ## Where packages can be declared
 
@@ -230,7 +233,7 @@ dependency of something else.
 
 Finding **extras**, for `--all` and `--prune`, is stricter. Only packages you
 installed explicitly count (`brew leaves --installed-on-request` plus every cask,
-`pacman -Qen`, and `<helper> -Qmtt` for the AUR), so dependencies are never
+`pacman -Qen`, and `pacman -Qmtt` for the AUR), so dependencies are never
 offered for removal.
 
 Virtual packages and provides are resolved, so declaring `man` is satisfied by

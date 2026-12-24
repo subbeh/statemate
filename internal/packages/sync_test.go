@@ -78,11 +78,7 @@ func withFakeManager(t *testing.T, f *fakeManager) {
 // brew declares brew-only packages, so a test never depends on which manager
 // this machine treats as the system one.
 func brew(names ...string) config.PackageList {
-	var l config.PackageList
-	for _, n := range names {
-		l = append(l, config.Package{Name: n, Managers: map[string]string{"brew": n}})
-	}
-	return l
+	return declaredFor("brew", names...)
 }
 
 func syncConfig() *config.Config {
@@ -526,14 +522,8 @@ esac`}},
 		{"aur", "tool", map[string]string{"pacman": pacman("tool-bin"), "yay": pacman("tool-bin")}},
 	} {
 		t.Run(tc.manager, func(t *testing.T) {
-			bin := t.TempDir()
-			for name, script := range tc.bins {
-				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			t.Setenv("PATH", bin)
-			cfg := &config.Config{Packages: config.PackageList{{Name: tc.declared, Managers: map[string]string{tc.manager: tc.declared}}}}
+			fakeBins(t, tc.bins)
+			cfg := &config.Config{Packages: declaredFor(tc.manager, tc.declared)}
 
 			results, err := ComputeSync(cfg, "", nil, WithExtras(true))
 			if err != nil {
@@ -549,6 +539,102 @@ esac`}},
 				return
 			}
 			t.Fatalf("no result for %s", tc.manager)
+		})
+	}
+}
+
+// fakeBins puts shell scripts with the given names on an otherwise empty PATH.
+func fakeBins(t *testing.T, bins map[string]string) {
+	t.Helper()
+	bin := t.TempDir()
+	for name, script := range bins {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+}
+
+func declaredFor(manager string, names ...string) config.PackageList {
+	var l config.PackageList
+	for _, n := range names {
+		l = append(l, config.Package{Name: n, Managers: map[string]string{manager: n}})
+	}
+	return l
+}
+
+// A package can move between the AUR and the official repositories. It stays the
+// package that was declared, so it is neither missing nor offered for removal.
+func TestComputeSync_PacmanAndAURShareADatabase(t *testing.T) {
+	const pacman = `case "$*" in
+-Q) printf '%s\n' 'to-repo 1.0' 'to-aur 1.0' 'mine 1.0' 'mine-bin 1.0' ;;
+-Qen) printf '%s\n' 'to-repo 1.0' 'mine 1.0' ;;
+-Qmtt) printf '%s\n' 'to-aur 1.0' 'mine-bin 1.0' 'mine-debug 1.0' ;;
+*) exit 1 ;;
+esac`
+	cfg := &config.Config{Packages: append(declaredFor("aur", "to-repo"), declaredFor("pacman", "to-aur")...)}
+
+	for _, tc := range []struct {
+		name  string
+		bins  map[string]string
+		extra map[string][]string
+	}{
+		{"with a helper", map[string]string{"pacman": pacman, "yay": ""}, map[string][]string{"pacman": {"mine"}, "aur": {"mine-bin"}}},
+		{"without one", map[string]string{"pacman": pacman}, map[string][]string{"pacman": {"mine"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeBins(t, tc.bins)
+			results, err := ComputeSync(cfg, "", nil, WithExtras(true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			extra := map[string][]string{}
+			for _, r := range results {
+				if r.Err != nil || len(r.Missing()) != 0 {
+					t.Errorf("%s: missing %v, err %v; want neither", r.Manager, r.Missing(), r.Err)
+				}
+				extra[r.Manager] = r.Extra()
+			}
+			if !reflect.DeepEqual(extra, tc.extra) {
+				t.Errorf("extras: got %v, want %v", extra, tc.extra)
+			}
+		})
+	}
+}
+
+// Nothing may be installed or removed for a manager that cannot tell what is
+// installed, and it must not take the others down with it.
+func TestComputeSync_FailingManager(t *testing.T) {
+	brew := func(failing string) string {
+		return `case "$*" in ` + failing + `) echo "Error: locked" >&2; exit 1 ;; leaves*) echo kubernetes-cli ;; esac`
+	}
+	const pacman = `case "$*" in -Q | -Qen) echo "ripgrep 1.0" ;; *) exit 1 ;; esac`
+
+	for _, tc := range []struct{ name, failing string }{
+		{"formulae", `"list --formula"*`},
+		{"casks", `"list --cask"*`},
+		{"aliases", "--prefix"},
+		{"extras", "leaves*"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// yay finds nothing, which pacman reports by failing silently.
+			fakeBins(t, map[string]string{"brew": brew(tc.failing), "pacman": pacman, "yay": ""})
+			cfg := &config.Config{Packages: append(declaredFor("brew", "kubectl"), declaredFor("pacman", "ripgrep")...)}
+			results, err := ComputeSync(cfg, "", nil, WithExtras(true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(results) != 3 {
+				t.Fatalf("got %d results, want brew, pacman and aur", len(results))
+			}
+			if r := results[0]; r.Err == nil || !strings.Contains(r.Err.Error(), "Error: locked") || len(r.Statuses) != 0 {
+				t.Errorf("brew: got %v, err %v; want only an error with brew's own message", r.Statuses, r.Err)
+			}
+			for _, r := range results[1:] {
+				if r.Err != nil || len(r.Missing()) != 0 || len(r.Extra()) != 0 {
+					t.Errorf("%s: missing %v, extra %v, err %v; want none", r.Manager, r.Missing(), r.Extra(), r.Err)
+				}
+			}
 		})
 	}
 }

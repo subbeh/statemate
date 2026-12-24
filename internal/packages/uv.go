@@ -2,7 +2,6 @@ package packages
 
 import (
 	"bufio"
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,13 +29,13 @@ func (u *UVManager) IsAvailable() bool {
 // ListInstalled parses `uv tool list`, which prints each tool as "ruff v0.6.9"
 // followed by its executables as "- ruff" lines.
 func (u *UVManager) ListInstalled() ([]Package, error) {
-	out, err := util.Command("uv", "tool", "list").Output()
+	out, err := query("uv", "tool", "list")
 	if err != nil {
 		return nil, err
 	}
 
 	var packages []Package
-	scanner := bufio.NewScanner(bytes.NewReader(out))
+	scanner := bufio.NewScanner(strings.NewReader(out))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "-") {

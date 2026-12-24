@@ -130,6 +130,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s not checking packages: %v\n", color.YellowString("Warning:"), err)
 	}
+	_ = warnUnchecked(syncResults)
 	for _, r := range syncResults {
 		if missing := r.Missing(); len(missing) > 0 {
 			pendingPackages = append(pendingPackages, missingPkgs{manager: r.Manager, packages: missing})
