@@ -1,27 +1,20 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
-	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/plan"
-	"github.com/subbeh/statemate/internal/profile"
-	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
-	"github.com/subbeh/statemate/internal/source"
-	"github.com/subbeh/statemate/internal/util"
 )
 
 var secretsCmd = &cobra.Command{
 	Use:   "secrets",
 	Short: "Manage secrets",
-	Long:  "Update and inspect secrets referenced in templates",
+	Long:  "Update and inspect the secrets referenced in templates, scripts and hooks",
 	// Runnable with NoArgs so a removed subcommand such as 'fetch' fails instead of printing help and exiting 0.
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -30,12 +23,15 @@ var secretsCmd = &cobra.Command{
 var secretsUpdateCmd = &cobra.Command{
 	Use:   "update [pattern]",
 	Short: "Update the secrets cache from providers",
-	Long: `Find every secret reference in templates, fetch the values from Bitwarden, and
-store them in the encrypted cache.
+	Long: `Find every secret reference in templates, scripts and hooks, fetch the values
+from Bitwarden, and store them in the encrypted cache.
 
 Every reference is fetched again, not only missing ones. With a pattern, only
 the item with exactly that name is fetched, or every item whose name starts
 with a prefix ending in '*'.
+
+When some references are not in the vault, the command names them all and fails.
+The other secrets are cached, and a failed one keeps the value it had.
 
 Needs the bw CLI, logged in, and an age identity to encrypt the cache with. A
 locked vault is unlocked for you.`,
@@ -47,8 +43,8 @@ locked vault is unlocked for you.`,
 
 var secretsListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List secrets referenced in templates and cache status",
-	Long:  "List every secret reference found in templates, with whether the cache holds it.",
+	Short: "List referenced secrets and cache status",
+	Long:  "List every secret reference found in templates, scripts and hooks, with whether the cache holds it.",
 	RunE:  runSecretsList,
 }
 
@@ -106,21 +102,11 @@ func runSecretsUpdate(cmd *cobra.Command, args []string) error {
 	})
 
 	result, err := mgr.Fetch(items)
-	if err != nil {
-		// Without an identity there is no cache to fall back on either.
-		if errors.Is(err, secrets.ErrNoIdentity) {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "%s %v\n", color.RedString("Error:"), err)
-		if ok, _ := util.Confirm("Continue with cached secrets? [y/n]: ", false); !ok {
-			return err
-		}
-		return nil
+	if result != nil {
+		fmt.Printf("Fetched %d secrets (%d changed, %d unchanged)\n",
+			result.Total, result.Changed, result.Unchanged)
 	}
-
-	fmt.Printf("Fetched %d secrets (%d changed, %d unchanged)\n",
-		result.Total, result.Changed, result.Unchanged)
-	return nil
+	return err
 }
 
 func runSecretsList(cmd *cobra.Command, args []string) error {
@@ -134,6 +120,9 @@ func runSecretsList(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
+	if _, err := mgr.Missing(items); err != nil {
+		return err
+	}
 	cached := mgr.ListCached()
 
 	cyan := color.New(color.FgCyan).SprintFunc()
@@ -187,17 +176,9 @@ func runSecretsStatus(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	cached := mgr.ListCached()
-
-	var missing []secrets.FetchItem
-	for _, item := range items {
-		if cached == nil {
-			missing = append(missing, item)
-			continue
-		}
-		if _, ok := cached[item.Key.String()]; !ok {
-			missing = append(missing, item)
-		}
+	missing, err := mgr.Missing(items)
+	if err != nil {
+		return err
 	}
 
 	if len(missing) == 0 {
@@ -223,74 +204,11 @@ func setupSecrets(cmd *cobra.Command) (*secrets.Manager, []secrets.FetchItem, er
 		return nil, nil, fmt.Errorf("cannot tell where the secrets cache is (set secrets_cache or $HOME)")
 	}
 
-	items := referencedSecrets(env, env.SourcePaths)
-	if len(items) > 0 {
-		// Otherwise the cache reads as empty, and every secret as missing.
-		if err := env.Enc.LoadIdentity(); err != nil {
-			return nil, nil, fmt.Errorf("reading the secrets cache: %w", err)
-		}
+	refs := env.References(plan.Scope{})
+	for _, err := range refs.Skipped {
+		fmt.Fprintf(os.Stderr, "%s not looking for secrets in %v\n", color.YellowString("Warning:"), err)
 	}
-
-	return env.Secrets, items, nil
-}
-
-// referencedSecrets are the secrets that the templates of the sources ask for,
-// found by rendering them.
-func referencedSecrets(env *plan.Env, sourcePaths []string) []secrets.FetchItem {
-	var decryptFn func([]byte) ([]byte, error)
-	if env.Enc.CanDecrypt() {
-		decryptFn = env.Enc.Decrypt
-	}
-	return secrets.DiscoverByRendering(discoverTemplateFiles(env.Config, env.Profile, sourcePaths), env.TmplCtx, decryptFn)
-}
-
-// discoverTemplateFiles lists the templates whose secrets mate apply would need:
-// the files and scripts it would actually render, filtered by profile the same
-// way apply filters them, so secrets are never fetched for another profile's
-// files.
-func discoverTemplateFiles(cfg *config.Config, profileName string, sourcePaths []string) []string {
-	var files []string
-
-	scanner := source.NewScannerWithIgnore(cfg.TargetBase, cfg.SourceDir(), nil, cfg.Ignore)
-	tree, err := scanner.Scan(sourcePaths)
-	if err != nil {
-		return files
-	}
-
-	profileChain := profile.InheritanceChain(cfg, profileName)
-	if profileName != "" {
-		tree = tree.FilterByProfile(profileChain)
-	}
-
-	for _, entry := range tree.Files() {
-		if entry.Attrs.Template {
-			files = append(files, entry.SourcePath)
-		}
-	}
-
-	// Template scripts, from the repo root and from every source's
-	// .matescripts/. Discover them the way apply does rather than listing a
-	// directory here, so the two cannot disagree on which scripts exist.
-	// Manual scripts are kept: 'mate scripts run' renders them with the cache.
-	if allScripts, err := scripts.NewDiscoverer(cfg.SourceDir(), sourcePaths).Discover(); err == nil {
-		for _, s := range allScripts.ByProfile(profileChain) {
-			if s.Template {
-				files = append(files, s.Path)
-			}
-		}
-	}
-
-	// Scan source directory configs for generate directives
-	for _, sourcePath := range sourcePaths {
-		for _, name := range []string{".mate.yaml", ".mate.yml", ".mate.toml"} {
-			path := filepath.Join(sourcePath, name)
-			if _, err := os.Stat(path); err == nil {
-				files = append(files, path)
-			}
-		}
-	}
-
-	return files
+	return env.Secrets, refs.Items, nil
 }
 
 func matchSecretsPattern(item, pattern string) bool {

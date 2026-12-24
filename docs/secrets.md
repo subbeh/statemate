@@ -16,10 +16,17 @@ a network round trip per secret.
 
 Two commands talk to Bitwarden: `mate secrets update`, which re-reads every
 reference, and `mate apply`, which fetches only references missing from the cache
-before it reads or deploys anything. `mate status`, `diff` and `eval` only read
-the cache, so on a new machine run `mate apply` or `mate secrets update` before
-them. If that fetch fails, the apply stops. `mate apply
-<path>` skips it, and `--dry-run` only reports how many it would fetch.
+before it reads or deploys anything. If that fetch fails, the apply stops.
+`--dry-run` only reports how many it would fetch.
+
+`mate apply --source` fetches what that source and its hooks need, and what the
+`.mate.yaml` of every other source needs, since each run reads them all.
+
+Everything else only reads the cache, so on a new machine run `mate apply` or
+`mate secrets update` first. `mate status` and `mate diff` stop when a file needs
+a secret that is not cached, and list all that are missing. `mate apply <path>`
+does the same before it writes anything, also for a secret that only a hook of
+that path needs.
 
 Because values are cached, a changed secret in the vault is not picked up until
 the next `mate secrets update`.
@@ -33,6 +40,9 @@ write secrets to disk unencrypted. Override the location with:
 ```yaml
 secrets_cache: "~/.local/state/statemate/secrets.age"
 ```
+
+A cache that cannot be read, as after you changed your age identity, is replaced
+with a warning by the next full `mate apply` or `mate secrets update`.
 
 ## Requirements
 
@@ -116,24 +126,28 @@ mate secrets status            # only those needing a fetch
 The pattern is an exact item name, or a prefix ending in `*`; other glob
 characters are not supported.
 
-A fetch is all or nothing. If one reference names an item or field that does not
-exist, nothing is saved, and `mate secrets update` offers to carry on with the
-existing cache.
+If references name an item or field that does not exist, the fetch names them all
+and fails. The secrets it did find are saved, and one that failed keeps the value
+it had in the cache.
 
 `mate status` counts secrets needing a fetch as `sN` in `--short`.
 
 ## Discovery
 
-`mate secrets update` finds references by **rendering every template** with the
-`bitwarden` function replaced by a recorder: `#tmpl` files in active sources,
-`#tmpl` scripts in any `.matescripts/`, and every source's `.mate.yaml`. This means a reference inside a
-conditional is only discovered when that branch is taken under the current
+statemate finds references by **rendering every template** with the `bitwarden`
+function replaced by a recorder: `#tmpl` files in active sources, `#tmpl` scripts
+in any `.matescripts/`, every source's `.mate.yaml`, and the `run:` steps of
+[hooks](hooks.md). This means a reference inside a conditional is only discovered when that branch is taken under the current
 profile — which is usually what you want, since the other branch's secret is not
 needed on this machine.
 
 It also means a template that fails to parse is skipped, and its secrets never
-fetched. If a secret is unexpectedly missing, run `mate eval` on the file to see
-the parse error.
+fetched. The `mate secrets` commands warn about each one they skip.
+
+The recorder returns a placeholder, so a reference that depends on the value of
+another secret, as inside `{{ if eq (bitwarden …) "x" }}`, may go unnoticed. Ask
+for it before the condition instead:
+`{{ $token := bitwarden "api" "field" "token" }}`.
 
 During discovery `cmd` returns an empty string rather than shelling out,
 `required` never fails, and `base64Decode` passes its input through, so nothing

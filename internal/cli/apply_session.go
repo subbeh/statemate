@@ -14,6 +14,7 @@ import (
 	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/scripts"
+	"github.com/subbeh/statemate/internal/secrets"
 	"github.com/subbeh/statemate/internal/source"
 	"github.com/subbeh/statemate/internal/state"
 	"github.com/subbeh/statemate/internal/target"
@@ -134,21 +135,62 @@ func (s *applySession) prepare() error {
 	s.applier.OnWritten = func(e *source.Entry) error {
 		return s.noteChange(hookChanges([]*source.Entry{e}, s.allSources)[0])
 	}
-	return s.checkHookSecrets()
+	return nil
 }
 
-// checkHookSecrets loads the age identity when a hook is going to read a secret.
-// Hooks render after the files are written, too late to find that it fails.
-func (s *applySession) checkHookSecrets() error {
-	var entries []*source.Entry
-	for _, c := range s.pending.Changes {
-		entries = append(entries, c.Entry)
+// fetchMissing caches the secrets of refs that are not in the cache yet. A run for
+// a path never asks the vault: it fails and names them.
+func (s *applySession) fetchMissing(refs *secrets.References) error {
+	mgr := s.env.Secrets
+	if mgr == nil {
+		return nil
 	}
-	triggered, err := s.triggered(hookChanges(entries, s.allSources))
-	if err != nil || s.noScripts || !slices.ContainsFunc(triggered, (*hooks.Triggered).ReadsSecrets) {
+	missing, err := mgr.Missing(refs.Items)
+	if s.scope.Path != "" {
+		if err == nil && len(missing) > 0 {
+			err = secrets.NotCached(missing)
+		}
 		return err
 	}
-	return s.env.Enc.LoadIdentity()
+	if err != nil && !errors.Is(err, secrets.ErrUnreadableCache) {
+		return err
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	if s.dryRun {
+		fmt.Printf("Would fetch %d missing secrets\n", len(missing))
+		return nil
+	}
+
+	fmt.Printf("Fetching %d missing secrets...\n", len(missing))
+	result, err := mgr.Fetch(missing)
+	if result != nil && s.list {
+		fmt.Printf("Fetched %d secrets (%d changed, %d unchanged)\n",
+			result.Total, result.Changed, result.Unchanged)
+	}
+	return err
+}
+
+// hookReferences are the secrets of the hooks that this run is going to trigger.
+func (s *applySession) hookReferences(changes []*target.Change, orphans []string) (*secrets.References, error) {
+	refs := secrets.NewReferences(s.env.TmplCtx, s.env.Enc)
+	if s.noScripts {
+		return refs, nil
+	}
+	var entries []*source.Entry
+	for _, c := range changes {
+		entries = append(entries, c.Entry)
+	}
+	changed := hookChanges(entries, s.allSources)
+	for _, o := range orphans {
+		changed = append(changed, orphanChange(s.db, o, s.allSources))
+	}
+	triggered, err := s.triggered(changed)
+	for _, t := range triggered {
+		t.AddReferences(refs, t.Files, s.env.Chain)
+	}
+	return refs, err
 }
 
 // triggered are the hooks that changes trigger and those an earlier run left pending.
@@ -173,8 +215,8 @@ func (s *applySession) scan() (*target.ComputeResult, []string, error) {
 	// A file-scoped run deploys files and nothing else, so it does not reach
 	// out to fetch secrets. Source scope still does, since its templates may
 	// need them.
-	if env.Secrets != nil && s.scope.Path == "" {
-		if err := fetchMissingSecrets(env, s.sources, s.dryRun, s.list); err != nil {
+	if s.scope.Path == "" {
+		if err := s.fetchMissing(env.References(s.scope)); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -222,13 +264,32 @@ func (s *applySession) scan() (*target.ComputeResult, []string, error) {
 
 	changes, err := s.plan.Changes(false)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, env.NameMissing(err, func() *secrets.References {
+			// Here a file that needs a missing secret counts as changed.
+			refs := secrets.NewReferences(env.TmplCtx, env.Enc)
+			if pending, err := s.plan.Pending(); err == nil {
+				refs, _ = s.hookReferences(pending.Changes, orphans)
+			}
+			return refs
+		})
 	}
 	// Ask for sudo now, so targets only root can read are listed and confirmed too.
 	// Not again for the ones it was refused for.
 	unasked := func(path string) bool { return s.pending == nil || !slices.Contains(s.pending.Skipped, path) }
 	if !s.dryRun && slices.ContainsFunc(changes.Skipped, unasked) {
 		if changes, err = s.plan.Changes(true); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	// Hooks render after the files are written, too late to find a secret missing.
+	refs, err := s.hookReferences(changes.Changes, orphans)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Without a scope a dry run has already counted them.
+	if !s.dryRun || !s.scope.IsZero() {
+		if err := s.fetchMissing(refs); err != nil {
 			return nil, nil, err
 		}
 	}

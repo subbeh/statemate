@@ -3,13 +3,18 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/subbeh/statemate/internal/config"
+	"github.com/subbeh/statemate/internal/plan"
 )
 
-func TestDiscoverTemplateFiles(t *testing.T) {
+// References are found in what apply would render under the profile, and nowhere
+// else. Each file asks for a secret named after itself.
+func TestReferences(t *testing.T) {
 	isolateHome(t)
 	repo := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(repo); err == nil {
@@ -22,7 +27,7 @@ func TestDiscoverTemplateFiles(t *testing.T) {
 		"common/app.conf#tmpl",
 		"common/work.conf#tmpl#profile:work",
 		"common/home.conf#tmpl#profile:home",
-		"common/.mate.toml",
+		"common/.mate.yaml",
 		"common/.matescripts/setup.sh#tmpl",
 		"common/.matescripts/work.sh#tmpl#profile:work",
 		"common/.matescripts/raw.sh",
@@ -35,9 +40,18 @@ func TestDiscoverTemplateFiles(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
 		}
-		content := ""
-		if f == "mate.yaml" {
-			content = "sources: [common]\nprofiles:\n  home: {}\n  work: {}\n"
+		content := "# {{ bitwarden \"" + f + "\" \"field\" \"f\" }}\n"
+		switch f {
+		case "mate.yaml":
+			content = `sources: [common]
+profiles: {home: {}, work: {}}
+hooks:
+  every: {match: x, do: [{run: '{{ bitwarden "hook every" "field" "f" }}'}]}
+  home: {match: x, profile: home, do: [{run: '{{ bitwarden "hook home" "field" "f" }}'}]}
+  off: {match: x, enabled: false, do: [{run: '{{ bitwarden "hook off" "field" "f" }}'}]}
+`
+		case "common/.mate.yaml": // rendered once when it is read, and the hook again when it runs
+			content += "hooks:\n  source: {match: x, do: [{run: '{{`{{ bitwarden \"hook common/source\" \"field\" \"f\" }}`}}'}]}\n"
 		}
 		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 			t.Fatal(err)
@@ -47,20 +61,6 @@ func TestDiscoverTemplateFiles(t *testing.T) {
 	cfg, err := config.Load(filepath.Join(repo, "mate.yaml"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	sourcePaths := cfg.ResolveSourcePaths(cfg.Sources)
-
-	rel := func(paths []string) []string {
-		var out []string
-		for _, p := range paths {
-			r, err := filepath.Rel(repo, p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			out = append(out, r)
-		}
-		sort.Strings(out)
-		return out
 	}
 
 	tests := []struct {
@@ -75,10 +75,13 @@ func TestDiscoverTemplateFiles(t *testing.T) {
 				".matescripts/home.sh#tmpl#profile:home",
 				".matescripts/nested/deep.sh#tmpl",
 				".matescripts/root.sh#tmpl",
-				"common/.mate.toml",
+				"common/.mate.yaml",
 				"common/.matescripts/setup.sh#tmpl",
 				"common/app.conf#tmpl",
 				"common/home.conf#tmpl#profile:home",
+				"hook common/source",
+				"hook every",
+				"hook home",
 			},
 		},
 		{
@@ -88,26 +91,150 @@ func TestDiscoverTemplateFiles(t *testing.T) {
 			want: []string{
 				".matescripts/nested/deep.sh#tmpl",
 				".matescripts/root.sh#tmpl",
-				"common/.mate.toml",
+				"common/.mate.yaml",
 				"common/.matescripts/setup.sh#tmpl",
 				"common/app.conf#tmpl",
 				"common/home.conf#tmpl#profile:home",
 				"common/work.conf#tmpl#profile:work",
+				"hook common/source",
+				"hook every",
 			},
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run("profile="+tc.profile, func(t *testing.T) {
-			got := rel(discoverTemplateFiles(cfg, tc.profile, sourcePaths))
-			if len(got) != len(tc.want) {
-				t.Fatalf("got %v\nwant %v", got, tc.want)
+			env, err := plan.FromConfig(cfg, tc.profile)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Fatalf("got %v\nwant %v", got, tc.want)
-				}
+			refs := env.References(plan.Scope{})
+			var got []string
+			for _, item := range refs.Items {
+				got = append(got, item.Item)
+			}
+			sort.Strings(got)
+			if !slices.Equal(got, tc.want) || len(refs.Skipped) > 0 {
+				t.Errorf("got  %q\nwant %q\nskipped %v", got, tc.want, refs.Skipped)
 			}
 		})
+	}
+}
+
+// newVaultRepo is newIdentityRepo with an unlocked bw that has the items one and
+// two, each with the field f, and logs its calls to $MARKS/bw.
+func newVaultRepo(t *testing.T, mateYAML string) *hookRepo {
+	t.Helper()
+	r, _, _ := newIdentityRepo(t, mateYAML, "echo {key}")
+	writeFile(t, filepath.Join(fakeManagers(t, r), "bw"), `#!/bin/sh
+echo "$1" >> "$MARKS/bw"
+case "$1" in
+  status) echo '{"status":"unlocked"}' ;;
+  list) echo '[{"name":"one","fields":[{"name":"f","value":"v1"}]},{"name":"two","fields":[{"name":"f","value":"v2"}]}]' ;;
+esac
+`, 0755)
+	return r
+}
+
+func secretRef(item string) string { return `{{ bitwarden "` + item + `" "field" "f" }}` }
+
+// wantError checks that err names everything in want and nothing in not.
+func wantError(t *testing.T, err error, want []string, not ...string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("got no error, want one with %q", want)
+	}
+	for _, w := range want {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("error lacks %q: %v", w, err)
+		}
+	}
+	for _, n := range not {
+		if strings.Contains(err.Error(), n) {
+			t.Errorf("error should not mention %q: %v", n, err)
+		}
+	}
+}
+
+// A secret that only a hook in mate.yaml asks for used to be found by nothing.
+func TestApply_FetchesSecretsOfHooks(t *testing.T) {
+	const hook = "sources: [app, other]\nhooks:\n  h: {match: '*.conf', do: [{run: 'touch \"$MARKS/{{ bitwarden \"one\" \"field\" \"f\" }}\"'}]}\n"
+	for _, source := range []string{"", "app"} {
+		r := newVaultRepo(t, hook)
+		if out, err := execute(t, "secrets", "status"); err != nil || !strings.Contains(out, "one/field/f") {
+			t.Errorf("secrets status: %q, %v", out, err)
+		}
+		if err := r.apply(t, nil, source); err != nil || !r.ran("v1") {
+			t.Errorf("apply --source %q: %v, or the hook did not run with the secret", source, err)
+		}
+	}
+}
+
+// Every source's .mate.yaml is read, so --source needs the secrets of them all,
+// but not those of the other sources' files.
+func TestApplySource_FetchesSecretsOfEveryDirConfig(t *testing.T) {
+	r := newVaultRepo(t, "sources: [app, other]\n")
+	writeFile(t, filepath.Join(r.dir, "other", ".mate.yaml"), "generate:\n  - {target: .k, content: '"+secretRef("one")+"'}\n", 0644)
+	writeFile(t, filepath.Join(r.dir, "other", "t#tmpl"), secretRef("gone"), 0644)
+	if err := r.apply(t, nil, "app"); err != nil {
+		t.Errorf("apply --source app: %v", err)
+	}
+}
+
+// A run for a path stops before it writes anything, naming what the file and its
+// hook need, and never asks the vault.
+func TestApplyPath_NamesMissingSecrets(t *testing.T) {
+	r := newVaultRepo(t, "sources: [app, other]\nhooks:\n  h: {match: '*.conf', do: [{run: 'echo "+secretRef("two")+"'}]}\n")
+	conf := filepath.Join(r.dir, "app", ".config", "app")
+	writeFile(t, filepath.Join(r.dir, "other", "t#tmpl"), secretRef("elsewhere"), 0644)
+
+	wantError(t, r.apply(t, []string{conf}, ""), []string{"bitwarden:two:"}, "elsewhere")
+	writeFile(t, filepath.Join(conf, "more.conf#tmpl"), secretRef("one")+secretRef("three"), 0644)
+	wantError(t, r.apply(t, []string{conf}, ""),
+		[]string{"3 secrets not cached", "bitwarden:one:", "bitwarden:two:", "bitwarden:three:"}, "elsewhere")
+	if _, err := os.Stat(filepath.Join(r.home, ".config/app/app.conf")); err == nil || r.ran("bw") {
+		t.Error("the apply wrote a file or asked the vault")
+	}
+}
+
+func TestStatusAndDiff_NameEveryMissingSecret(t *testing.T) {
+	r := newVaultRepo(t, "sources: [app, other]\n")
+	manual := filepath.Join(r.dir, ".matescripts", "m.sh#tmpl")
+	writeFile(t, manual, "# "+secretRef("manual"), 0755)
+	if out, err := execute(t, "status"); err != nil || !strings.Contains(out, "1 secrets need refresh") {
+		t.Errorf("a manual script's secret should not stop status: %q, %v", out, err)
+	}
+	writeFile(t, filepath.Join(r.dir, "app", "t#tmpl"), secretRef("one"), 0644)
+	writeFile(t, filepath.Join(r.dir, "other", "t2#tmpl"), secretRef("two"), 0644)
+	for _, cmd := range []string{"status", "diff"} {
+		_, err := execute(t, cmd)
+		wantError(t, err, []string{"bitwarden:one:", "bitwarden:two:"})
+	}
+	// Even when a source cannot be read without one.
+	writeFile(t, filepath.Join(r.dir, "other", ".mate.yaml"), "# "+secretRef("three"), 0644)
+	_, err := execute(t, "status")
+	wantError(t, err, []string{"bitwarden:one:", "bitwarden:two:", "bitwarden:three:"})
+}
+
+func TestSecretsUpdate_BadReferences(t *testing.T) {
+	r := newVaultRepo(t, "sources: [app]\n")
+	writeFile(t, filepath.Join(r.dir, "app", "t#tmpl"), secretRef("one")+secretRef("gone")+`{{ bitwarden "two" "field" "typo" }}`, 0644)
+	writeFile(t, filepath.Join(r.dir, "app", "broken#tmpl"), secretRef("two")+"{{ nope }}", 0644)
+
+	var err error
+	out := output(t, func() { _, err = execute(t, "secrets", "update") })
+	wantError(t, err, []string{"bitwarden:gone:field:f", "bitwarden:two:field:typo"}, "bitwarden:one:")
+	if !strings.Contains(out, "app/broken#tmpl") || !strings.Contains(out, `"nope" not defined`) {
+		t.Errorf("no warning about the template that does not parse: %q", out)
+	}
+	if out, _ := execute(t, "secrets", "status"); strings.Contains(out, " one/field/f") || !strings.Contains(out, " gone/field/f") {
+		t.Errorf("secrets status after the update: %q, want only the bad ones", out)
+	}
+
+	cache := filepath.Join(os.Getenv("XDG_STATE_HOME"), "statemate", "secrets.age")
+	writeFile(t, cache, "-----BEGIN AGE ENCRYPTED FILE-----\nno\n", 0600)
+	for _, cmd := range []string{"status", "list"} {
+		_, err := execute(t, "secrets", cmd)
+		wantError(t, err, []string{"the secrets cache cannot be read"})
 	}
 }

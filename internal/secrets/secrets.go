@@ -13,6 +13,7 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/subbeh/statemate/internal/encrypt"
+	"github.com/subbeh/statemate/internal/util"
 )
 
 // ErrNoIdentity is returned when the secrets cache is used without an age
@@ -20,9 +21,13 @@ import (
 // reference, so it is never written in the clear.
 var ErrNoIdentity = errors.New("the secrets cache is encrypted with your age identity, but none is configured (set age.identity or age.identity_command)")
 
+// ErrUnreadableCache marks a cache that exists but is of no use, as after a change
+// of identity. The next fetch replaces it.
+var ErrUnreadableCache = errors.New("the secrets cache cannot be read")
+
 // errUnencryptedCache marks a cache written in the clear by an older mate. Its
-// contents are never parsed or echoed; the next fetch replaces it.
-var errUnencryptedCache = errors.New("secrets cache is not encrypted (written by an older mate); run 'mate secrets update' to replace it")
+// contents are never parsed or echoed.
+var errUnencryptedCache = fmt.Errorf("%w: it is not encrypted (written by an older mate)", ErrUnreadableCache)
 
 // errNoCache means mate secrets update has never run on this machine.
 var errNoCache = errors.New("no secrets cache found (run 'mate secrets update')")
@@ -51,6 +56,8 @@ type Cache struct {
 type Provider interface {
 	Name() string
 	Available() error
+	// Fetch returns the values it found, with an error that has a line for each
+	// item it did not find. The values are nil when it could not look at all.
 	Fetch(items []FetchItem) (map[string]string, error)
 }
 
@@ -107,6 +114,8 @@ func (m *Manager) SetProgress(fn ProgressFunc) {
 	m.onProgress = fn
 }
 
+// Fetch caches the values of items. When some cannot be found it caches the
+// others and returns both the result and an error that names each.
 func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 	result := &FetchResult{}
 
@@ -116,12 +125,19 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 	if !m.canUseCache() {
 		return nil, ErrNoIdentity
 	}
+	if err := m.enc.LoadIdentity(); err != nil {
+		return nil, err
+	}
 
-	if err := m.loadCache(); err != nil {
-		if errors.Is(err, errUnencryptedCache) {
-			fmt.Fprintf(os.Stderr, "%s replacing unencrypted secrets cache %s with an encrypted one\n", color.YellowString("Warning:"), m.cachePath)
-		}
-		m.cache = &Cache{Items: make(map[string]*CachedValue)}
+	cache := &Cache{Items: make(map[string]*CachedValue)}
+	unreadable := m.loadCache()
+	switch {
+	case unreadable == nil:
+		cache = m.cache
+	case errors.Is(unreadable, errNoCache):
+		unreadable = nil
+	case !errors.Is(unreadable, ErrUnreadableCache):
+		return nil, unreadable
 	}
 
 	// Group items by provider
@@ -130,6 +146,7 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 		byProvider[item.Key.Provider] = append(byProvider[item.Key.Provider], item)
 	}
 
+	var failed error
 	for providerName, provItems := range byProvider {
 		provider, err := m.provider(providerName)
 		if err != nil {
@@ -137,36 +154,47 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 		}
 
 		values, err := provider.Fetch(provItems)
-		if err != nil {
+		if values == nil && err != nil {
 			return nil, fmt.Errorf("fetching from %s: %w", providerName, err)
+		}
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("could not fetch %d of %d secrets from %s:\n%s",
+				len(provItems)-len(values), len(provItems), providerName, util.IndentLines(2, err.Error())))
 		}
 
 		now := time.Now()
-		for keyStr, value := range values {
-			old, exists := m.cache.Items[keyStr]
+		for _, item := range provItems {
+			keyStr := item.Key.String()
+			value, ok := values[keyStr]
+			if !ok {
+				continue
+			}
+			old, exists := cache.Items[keyStr]
 			changed := !exists || old.Value != value
 			if changed {
 				result.Changed++
-			} else {
-				result.Unchanged++
 			}
-			m.cache.Items[keyStr] = &CachedValue{
+			cache.Items[keyStr] = &CachedValue{
 				Value:     value,
 				FetchedAt: now,
 			}
 			result.Total++
 
 			if m.onProgress != nil {
-				// Parse key back for progress reporting
-				key := parseCacheKeyString(keyStr)
-				m.onProgress(key, changed)
+				m.onProgress(item.Key, changed)
 			}
 		}
 	}
 
-	m.cache.FetchedAt = time.Now()
-	if err := m.saveCache(); err != nil {
-		return nil, fmt.Errorf("saving cache: %w", err)
+	if result.Total > 0 {
+		if unreadable != nil {
+			fmt.Fprintf(os.Stderr, "%s replacing %s: %v\n", color.YellowString("Warning:"), util.ShortenPath(m.cachePath), unreadable)
+		}
+		cache.FetchedAt = time.Now()
+		m.cache = cache
+		if err := m.saveCache(); err != nil {
+			return nil, fmt.Errorf("saving cache: %w", err)
+		}
 	}
 
 	result.Unchanged = result.Total - result.Changed
@@ -176,7 +204,7 @@ func (m *Manager) Fetch(items []FetchItem) (*FetchResult, error) {
 		level = slog.LevelDebug
 	}
 	slog.Log(context.Background(), level, "secrets fetched", "total", result.Total, "changed", result.Changed)
-	return result, nil
+	return result, failed
 }
 
 func (m *Manager) provider(name string) (Provider, error) {
@@ -215,30 +243,79 @@ func (m *Manager) GetLive(key CacheKey) (string, error) {
 	return values[key.String()], nil
 }
 
-// NotCachedError reports a secret missing from the cache. The fix is always
+// NotCachedError reports secrets missing from the cache. The fix is always
 // 'mate secrets update', so the CLI recognises it and prints that instead of the
 // template and scanning context it was wrapped in.
 type NotCachedError struct {
-	Key string
+	Keys []CacheKey
+}
+
+// NotCached is a NotCachedError for items.
+func NotCached(items []FetchItem) error {
+	e := &NotCachedError{}
+	for _, item := range items {
+		e.Keys = append(e.Keys, item.Key)
+	}
+	return e
 }
 
 func (e *NotCachedError) Error() string {
-	return fmt.Sprintf("secret not cached: %s (run 'mate secrets update')", e.Key)
+	if len(e.Keys) == 1 {
+		return fmt.Sprintf("secret not cached: %s (run 'mate secrets update')", e.Keys[0])
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d secrets not cached (run 'mate secrets update'):", len(e.Keys))
+	for _, k := range e.Keys {
+		fmt.Fprintf(&b, "\n  %s", k)
+	}
+	return b.String()
 }
 
 func (m *Manager) Get(key CacheKey) (string, error) {
-	if err := m.loadCache(); err != nil {
-		if errors.Is(err, errNoCache) {
-			return "", &NotCachedError{Key: key.String()}
-		}
-		return "", fmt.Errorf("secrets cache not available: %w", err)
+	if err := m.loadCache(); errors.Is(err, errNoCache) {
+		return "", &NotCachedError{Keys: []CacheKey{key}}
+	} else if err != nil {
+		return "", withFix(err)
 	}
 
 	cached, ok := m.cache.Items[key.String()]
 	if !ok {
-		return "", &NotCachedError{Key: key.String()}
+		return "", &NotCachedError{Keys: []CacheKey{key}}
 	}
 	return cached.Value, nil
+}
+
+// Missing returns the items that the cache does not hold: all of them without a
+// cache, and also, with an ErrUnreadableCache, when it cannot be read.
+func (m *Manager) Missing(items []FetchItem) ([]FetchItem, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	err := m.loadCache()
+	switch {
+	case errors.Is(err, errNoCache), errors.Is(err, ErrNoIdentity):
+		err = nil
+	case errors.Is(err, ErrUnreadableCache):
+		err = withFix(err)
+	case err != nil:
+		return nil, fmt.Errorf("reading the secrets cache: %w", err)
+	}
+
+	cached := m.ListCached()
+	var missing []FetchItem
+	for _, item := range items {
+		if _, ok := cached[item.Key.String()]; !ok {
+			missing = append(missing, item)
+		}
+	}
+	return missing, err
+}
+
+func withFix(err error) error {
+	if errors.Is(err, ErrUnreadableCache) {
+		return fmt.Errorf("%w (run 'mate secrets update' to replace it)", err)
+	}
+	return err
 }
 
 func (m *Manager) ListCached() map[string]*CachedValue {
@@ -282,14 +359,17 @@ func (m *Manager) loadCache() error {
 		return errUnencryptedCache
 	}
 
+	if err := m.enc.LoadIdentity(); err != nil {
+		return err
+	}
 	plaintext, err := m.enc.Decrypt(data)
 	if err != nil {
-		return fmt.Errorf("decrypting secrets cache: %w", err)
+		return fmt.Errorf("%w: %w", ErrUnreadableCache, err)
 	}
 
 	cache := &Cache{}
 	if err := json.Unmarshal(plaintext, cache); err != nil {
-		return fmt.Errorf("parsing secrets cache: %w", err)
+		return fmt.Errorf("%w: %w", ErrUnreadableCache, err)
 	}
 	m.cache = cache
 	return nil
@@ -316,19 +396,6 @@ type FetchResult struct {
 	Total     int
 	Changed   int
 	Unchanged int
-}
-
-func parseCacheKeyString(s string) CacheKey {
-	parts := strings.SplitN(s, ":", 4)
-	if len(parts) != 4 {
-		return CacheKey{}
-	}
-	return CacheKey{
-		Provider: parts[0],
-		Item:     parts[1],
-		Type:     parts[2],
-		Field:    parts[3],
-	}
 }
 
 func defaultCacheDir() (string, error) {

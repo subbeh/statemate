@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- When secret references are wrong, such as a field that is not in the vault, `mate apply` and `mate secrets update` cache the secrets they did find, name every wrong reference and fail. They saved nothing and named only the first. `mate secrets update` no longer asks whether to continue with the cached secrets
+- `mate status`, `mate diff` and `mate apply <path>` list every secret that is missing from the cache, not only the first. `mate apply <path>` also stops, before it writes anything, for one that only a hook needs. The hook used to fail after the files were written
+- `mate secrets list` and `mate secrets status` say why the secrets cache cannot be read. They listed every secret as not fetched. `mate apply` and `mate secrets update` warn when they replace such a cache
+- The `mate secrets` commands warn about a template they skip because it does not parse
 - `mate apply`, `mate init` and `mate packages apply` ask about package installs with the prompt of scripts and hooks: `[Y]es / [n]o / [a]ll / [q]uit`. Enter installs, where it used to skip, and `[a]ll` given to a script covers the packages after it
 - When one package manager fails to install, the others still do, and the error names the one that failed. `mate apply` then stops before hooks and `#after` scripts, as before
 - `mate packages apply --prune` asks about removals separately, after the installs, and only `y` removes. One answer used to cover both. Nothing is removed when an install failed
@@ -32,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- A secret that only a hook in `mate.yaml` uses is found and fetched. The hook always failed, and `mate secrets update` answered that no secrets were referenced
+- `mate apply --source` on a new machine fetches the secrets that other sources use in their `.mate.yaml`. It failed, since every run reads those files
 - Ctrl-C at the package prompt of `mate apply` stops the apply, and the hooks stay pending. It went on with the hooks and `#after` scripts
 - `mate packages apply` without a terminal lists what it left undone and points to `-y`. It stopped at the first package manager with only `EOF`
 - `mate packages apply --prune` no longer removes a declared package that moved between the AUR and the official repositories. One declared for `aur` was also reported as missing for good once it was in the repositories

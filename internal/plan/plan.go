@@ -174,7 +174,7 @@ type Plan struct {
 func (e *Env) Plan() (*Plan, error) {
 	tree, err := e.Scanner.Scan(e.SourcePaths)
 	if err != nil {
-		return nil, fmt.Errorf("scanning sources: %w", err)
+		return nil, e.NameMissing(fmt.Errorf("scanning sources: %w", err), func() *secrets.References { return e.References(Scope{}) })
 	}
 	if e.Profile != "" {
 		tree = tree.FilterByProfile(e.Chain)
@@ -231,7 +231,7 @@ func (p *Plan) compute(opts target.ComputeOpts) (*target.ComputeResult, error) {
 	opts.TmplCtx, opts.Enc = p.env.TmplCtx, p.env.Enc
 	res, err := target.ComputeChanges(p.Tree, db, opts)
 	if err != nil {
-		return nil, fmt.Errorf("computing changes: %w", err)
+		return nil, p.env.NameMissing(fmt.Errorf("computing changes: %w", err), p.references)
 	}
 	return res, nil
 }

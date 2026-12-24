@@ -26,10 +26,15 @@ func discover(t *testing.T, content string) []FetchItem {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return DiscoverByRendering([]string{writeTemplate(t, content)}, ctx, nil)
+	refs := NewReferences(ctx, nil)
+	refs.AddFile(writeTemplate(t, content))
+	if len(refs.Skipped) > 0 {
+		t.Errorf("skipped: %v", refs.Skipped)
+	}
+	return refs.Items
 }
 
-func TestDiscoverByRendering(t *testing.T) {
+func TestReferences(t *testing.T) {
 	items := discover(t, `{{ bitwarden "item" "field" "password" }}`)
 
 	if len(items) != 1 {
@@ -44,7 +49,7 @@ func TestDiscoverByRendering(t *testing.T) {
 // everything Render accepts. When it had a hand-rolled subset, a template using
 // a sprig function parsed during apply but not during discovery -- so its
 // secrets were never fetched and the apply failed on a cache miss.
-func TestDiscoverByRendering_SprigFuncs(t *testing.T) {
+func TestReferences_SprigFuncs(t *testing.T) {
 	items := discover(t, `
 Host {{ (splitList "-" .Vars.user) | first }}
 Pass {{ bitwarden "hetzner.com" "field" "storage-box-password" }}
@@ -60,7 +65,7 @@ Pass {{ bitwarden "hetzner.com" "field" "storage-box-password" }}
 
 // The placeholder value substituted for a secret must not trip validation, or
 // discovery aborts before reaching later secrets in the same template.
-func TestDiscoverByRendering_RequiredDoesNotAbort(t *testing.T) {
+func TestReferences_RequiredDoesNotAbort(t *testing.T) {
 	items := discover(t, `
 {{ required (bitwarden "a" "field" "one") }}
 {{ bitwarden "b" "field" "two" }}
@@ -73,7 +78,7 @@ func TestDiscoverByRendering_RequiredDoesNotAbort(t *testing.T) {
 
 // cmd shells out, which discovery must not do -- it renders untrusted-ish
 // templates purely to observe which secrets they ask for.
-func TestDiscoverByRendering_CmdIsNeutralized(t *testing.T) {
+func TestReferences_CmdIsNeutralized(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	items := discover(t, `{{ cmd "touch `+marker+`" }}{{ bitwarden "a" "field" "f" }}`)
 

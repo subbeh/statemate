@@ -10,9 +10,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/encrypt"
-	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/scripts"
-	"github.com/subbeh/statemate/internal/secrets"
 	"github.com/subbeh/statemate/internal/target"
 	"github.com/subbeh/statemate/internal/template"
 	"github.com/subbeh/statemate/internal/util"
@@ -123,50 +121,6 @@ func init() {
 
 func runApply(cmd *cobra.Command, args []string) error {
 	return applyWith(cmd, args, applyFlags)
-}
-
-func fetchMissingSecrets(env *plan.Env, sourcePaths []string, dryRun, list bool) error {
-	mgr := env.Secrets
-	items := referencedSecrets(env, sourcePaths)
-	if len(items) == 0 {
-		return nil
-	}
-
-	// Otherwise the cache reads as empty, and every secret as missing.
-	if err := env.Enc.LoadIdentity(); err != nil {
-		return fmt.Errorf("reading the secrets cache: %w", err)
-	}
-	cached := mgr.ListCached()
-	var missing []secrets.FetchItem
-	for _, item := range items {
-		if cached == nil {
-			missing = append(missing, item)
-		} else if _, ok := cached[item.Key.String()]; !ok {
-			missing = append(missing, item)
-		}
-	}
-
-	if len(missing) == 0 {
-		return nil
-	}
-
-	if dryRun {
-		fmt.Printf("Would fetch %d missing secrets\n", len(missing))
-		return nil
-	}
-
-	fmt.Printf("Fetching %d missing secrets...\n", len(missing))
-	result, err := mgr.Fetch(missing)
-	if err != nil {
-		return fmt.Errorf("fetching secrets: %w", err)
-	}
-
-	if list {
-		fmt.Printf("Fetched %d secrets (%d changed, %d unchanged)\n",
-			result.Total, result.Changed, result.Unchanged)
-	}
-
-	return nil
 }
 
 // confirmApply asks whether to apply the listed changes. [d]iff pages their

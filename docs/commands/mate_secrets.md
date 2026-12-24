@@ -4,7 +4,7 @@ Manage secrets
 
 ## Synopsis
 
-Update and inspect secrets referenced in templates
+Update and inspect the secrets referenced in templates, scripts and hooks
 
 ```
 mate secrets [flags]
@@ -30,7 +30,7 @@ mate secrets [flags]
 ## SEE ALSO
 
 * [mate](mate.md)	 - Statemate - system configuration management
-* [mate secrets list](mate_secrets_list.md)	 - List secrets referenced in templates and cache status
+* [mate secrets list](mate_secrets_list.md)	 - List referenced secrets and cache status
 * [mate secrets status](mate_secrets_status.md)	 - Show secrets that need fetching
 * [mate secrets update](mate_secrets_update.md)	 - Update the secrets cache from providers
 

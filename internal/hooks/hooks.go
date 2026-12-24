@@ -12,6 +12,7 @@ import (
 
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/scripts"
+	"github.com/subbeh/statemate/internal/secrets"
 	"github.com/subbeh/statemate/internal/source"
 	"github.com/subbeh/statemate/internal/template"
 )
@@ -181,9 +182,17 @@ type Triggered struct {
 	Files []string
 }
 
-// ReadsSecrets reports whether a run step calls bitwarden.
-func (t *Triggered) ReadsSecrets() bool {
-	return slices.ContainsFunc(t.steps, func(s step) bool { return strings.Contains(s.run, "bitwarden") })
+// AddReferences adds the secrets that the hook's steps ask for when files
+// trigger it.
+func (h *Hook) AddReferences(refs *secrets.References, files, profileChain []string) {
+	for _, s := range h.steps {
+		switch {
+		case s.script == nil:
+			refs.Add("hook "+h.Name, s.run, files)
+		case s.script.Template && (s.script.Profile == "" || slices.Contains(profileChain, s.script.Profile)):
+			refs.AddFile(s.script.Path)
+		}
+	}
 }
 
 // Trigger returns the enabled, profile-active hooks that the changes trigger, in
