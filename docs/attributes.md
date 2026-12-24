@@ -132,8 +132,7 @@ Error: computing changes: readlink .../f.txt#link: invalid argument
 
 Because the link destination is copied verbatim, `#tmpl`, `#enc`,
 `#perm:`, `#owner:` and `#group:` have no effect alongside `#link`: there is
-no content to render, decrypt, chmod, or chown. Links are created without sudo,
-so a `#link` cannot target a directory you cannot write to.
+no content to render, decrypt, chmod, or chown.
 
 If a target is a symlink but the source is not marked `#link`, statemate treats
 it as a conflict the first time it sees it, rather than silently replacing it.
@@ -222,9 +221,8 @@ A value that is not valid octal, such as `#perm:rw`, is ignored.
 
 ## `#owner:user`
 
-Sets the file owner. statemate uses sudo for targets in locations you cannot
-write to, such as `/etc`. In a location you *can* write to, the chown runs as you
-and fails unless you are root, so `#owner:` belongs on system files.
+Sets the file owner. Giving a file to another user needs root, so statemate uses
+sudo for it, also in a location you can write to yourself.
 
 Ownership is applied when the file is written. Unlike `#perm:`, a target whose
 owner differs is not reported as modified, so adding `#owner:` to a file that is
@@ -240,7 +238,7 @@ parent directory.
 
 ## `#group:group`
 
-Sets the file group, with the same elevation caveat as `#owner:`.
+Sets the file group. This uses sudo unless you are a member of the group.
 
 ```
 etc/wireguard/wg0.conf#group:systemd-network

@@ -165,3 +165,99 @@ exec "$@"
 		_ = os.Chmod(private, 0500)
 	}
 }
+
+// One file only root can read must not stop the whole run, and --force writes it
+// even when sudo asks for the password every time.
+func TestUnreadableFileIsSkippedUnlessForced(t *testing.T) {
+	fakeSudo(t, `[ "$1" = -n ] && exit 1
+chmod 600 "$LOCKED"; "$@"; rc=$?; chmod 000 "$LOCKED"; exit $rc
+`)
+	dir := t.TempDir()
+	db, err := state.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+	t.Setenv("LOCKED", dst)
+	if err := os.WriteFile(src, []byte("source\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("by hand\n"), 0000); err != nil {
+		t.Fatal(err)
+	}
+
+	tree := &source.Tree{Entries: []*source.Entry{{SourcePath: src, TargetPath: dst, Mode: 0644}}}
+	res, err := ComputeChanges(tree, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Skipped, []string{dst}) || len(res.Changes) != 0 {
+		t.Errorf("skipped %v, changes %v; want only %s skipped", res.Skipped, res.Changes, dst)
+	}
+
+	if _, err := NewApplier(db, nil, nil, false, true, false).Apply(tree); err != nil {
+		t.Fatalf("forced apply: %v", err)
+	}
+	_ = os.Chmod(dst, 0644)
+	if got, _ := os.ReadFile(dst); string(got) != "source\n" {
+		t.Errorf("forced apply left %q", got)
+	}
+	if res, err := ComputeChanges(tree, db); err != nil || len(res.Changes)+len(res.Skipped) != 0 {
+		t.Errorf("after forced apply: %+v, %v; want nothing pending", res, err)
+	}
+}
+
+// sudo is used for exactly the steps the user is denied: a chown to root in a
+// directory they can write to, and a link in one they cannot.
+func TestSudoOnlyWhenDenied(t *testing.T) {
+	fakeSudo(t, `echo "$1" >> "$CALLS"
+[ "$1" = chown ] && exit 0
+chmod 700 "$LOCKED"; "$@"; rc=$?; chmod 500 "$LOCKED"; exit $rc
+`)
+	dir := t.TempDir()
+	calls, locked := filepath.Join(dir, "calls"), filepath.Join(dir, "locked")
+	t.Setenv("CALLS", calls)
+	t.Setenv("LOCKED", locked)
+	if err := os.Mkdir(locked, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
+	file, link := filepath.Join(dir, "file"), filepath.Join(dir, "link")
+	if err := os.WriteFile(file, []byte("x\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/nowhere", link); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		entry *source.Entry
+		want  string
+	}{
+		{"plain file", &source.Entry{SourcePath: file, TargetPath: filepath.Join(dir, "plain"), Mode: 0644}, ""},
+		{"owner", &source.Entry{SourcePath: file, TargetPath: filepath.Join(dir, "owned"), Mode: 0644, Attrs: source.Attrs{Owner: "root"}}, "chown\n"},
+		{"link", &source.Entry{SourcePath: link, TargetPath: filepath.Join(locked, "link"), Attrs: source.Attrs{Symlink: true}}, "ln\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Remove(calls)
+			db, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			tree := &source.Tree{Entries: []*source.Entry{tc.entry}}
+			if _, err := NewApplier(db, nil, nil, false, false, false).Apply(tree); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(calls); string(got) != tc.want {
+				t.Errorf("sudo ran %q, want %q", got, tc.want)
+			}
+			change, err := computeChange(tc.entry, db, &ComputeOpts{})
+			if err != nil || change.Status != StatusUnchanged {
+				t.Errorf("after apply: %v, %v; want unchanged", change, err)
+			}
+		})
+	}
+}

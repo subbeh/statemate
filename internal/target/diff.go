@@ -30,6 +30,8 @@ type Change struct {
 	// PermOnly marks a modification that only fixes the mode: the content on
 	// disk already matches.
 	PermOnly bool
+	// applyHash is the hash of what apply would write.
+	applyHash string
 }
 
 func desiredMode(entry *source.Entry) os.FileMode {
@@ -64,7 +66,7 @@ func ComputeChanges(tree *source.Tree, db *state.DB, opts ...ComputeOpts) (*Comp
 	}
 
 	if o.Sudo {
-		SudoPrompt()
+		_ = sudoRun("true")
 	}
 
 	result := &ComputeResult{}
@@ -78,20 +80,15 @@ func ComputeChanges(tree *source.Tree, db *state.DB, opts ...ComputeOpts) (*Comp
 		if dir.Attrs.Perm == 0 && !emptyDirs[dir.TargetPath] {
 			continue
 		}
-		info, err := os.Lstat(dir.TargetPath)
+		info, err := lstatTarget(dir.TargetPath)
 		if err != nil {
-			if isPermissionDenied(err) {
-				info, err = sudoLstat(dir.TargetPath)
+			switch {
+			case isPermissionDenied(err):
+				result.Skipped = append(result.Skipped, dir.TargetPath)
+			case os.IsNotExist(err) && emptyDirs[dir.TargetPath]:
+				result.Changes = append(result.Changes, &Change{Entry: dir, Status: StatusNew})
 			}
-			if err != nil {
-				switch {
-				case isPermissionDenied(err):
-					result.Skipped = append(result.Skipped, dir.TargetPath)
-				case os.IsNotExist(err) && emptyDirs[dir.TargetPath]:
-					result.Changes = append(result.Changes, &Change{Entry: dir, Status: StatusNew})
-				}
-				continue
-			}
+			continue
 		}
 		if dir.Attrs.Perm != 0 && info.Mode().Perm() != os.FileMode(dir.Attrs.Perm) {
 			result.Changes = append(result.Changes, &Change{Entry: dir, Status: StatusModified})
@@ -163,128 +160,63 @@ func classify(entry *source.Entry, db *state.DB, opts *ComputeOpts) (*Change, er
 		}
 		renderedHash = state.HashBytes(content)
 	}
+	change.applyHash = renderedHash
 
 	existing, err := db.GetFile(entry.TargetPath)
 	if err != nil {
 		return nil, err
 	}
 
-	if existing == nil {
-		info, err := os.Lstat(entry.TargetPath)
-		if os.IsNotExist(err) {
-			change.Status = StatusNew
-		} else if isPermissionDenied(err) {
-			info, err = sudoLstat(entry.TargetPath)
-			if os.IsNotExist(err) {
-				change.Status = StatusNew
-				return change, nil
-			}
-			if err != nil {
-				change.Status = StatusSkipped
-				return change, nil
-			}
-			targetHash, err := sudoHashFile(entry.TargetPath)
-			if err != nil {
-				change.Status = StatusSkipped
-				return change, nil
-			}
-			if targetHash != renderedHash {
-				change.Status = StatusConflict
-				change.OldHash = targetHash
-			} else if permMismatch(entry, info) {
-				change.Status = StatusModified
-				change.PermOnly = true
-			} else {
-				change.Status = StatusStateOnly
-			}
-			return change, nil
-		} else if err != nil {
-			return nil, err
-		} else {
-			// If target is a symlink but source is not a symlink type, treat as conflict
-			targetIsSymlink := info.Mode()&os.ModeSymlink != 0
-			if targetIsSymlink && !entry.Attrs.Symlink {
-				change.Status = StatusConflict
-				return change, nil
-			}
+	if existing != nil {
+		change.OldHash = existing.AppliedHash
+	}
 
-			targetHash, err := state.HashFile(entry.TargetPath)
-			if err != nil {
-				if isPermissionDenied(err) {
-					targetHash, err = sudoHashFile(entry.TargetPath)
-				}
-				if err != nil {
-					if isPermissionDenied(err) {
-						change.Status = StatusSkipped
-						return change, nil
-					}
-					return nil, err
-				}
-			}
-			if targetHash != renderedHash {
-				change.Status = StatusConflict
-				change.OldHash = targetHash
-			} else if permMismatch(entry, info) {
-				change.Status = StatusModified
-				change.PermOnly = true
-			} else {
-				change.Status = StatusStateOnly
-			}
+	info, err := lstatTarget(entry.TargetPath)
+	switch {
+	case isPermissionDenied(err):
+		change.Status = StatusSkipped
+		return change, nil
+	case os.IsNotExist(err) && existing == nil:
+		change.Status = StatusNew
+		return change, nil
+	case os.IsNotExist(err):
+		change.Status = StatusModified
+		return change, nil
+	case err != nil:
+		return nil, err
+	}
+
+	// A link is not what apply would write, whatever it points at.
+	if info.Mode()&os.ModeSymlink != 0 {
+		change.Status = StatusModified
+		if existing == nil {
+			change.Status = StatusConflict
 		}
 		return change, nil
 	}
 
-	change.OldHash = existing.AppliedHash
-
-	info, err := os.Lstat(entry.TargetPath)
-	targetExists := err == nil
-	if err != nil && !os.IsNotExist(err) {
-		if isPermissionDenied(err) {
-			info, err = sudoLstat(entry.TargetPath)
-			if err != nil && !os.IsNotExist(err) {
-				change.Status = StatusSkipped
-				return change, nil
-			}
-			targetExists = err == nil
-		} else {
-			return nil, err
-		}
-	}
-
-	if !targetExists {
-		change.Status = StatusModified
+	targetHash, err := hashTarget(entry.TargetPath)
+	if isPermissionDenied(err) {
+		change.Status = StatusSkipped
 		return change, nil
 	}
-
-	// If target is a symlink but source is not a symlink type, treat as modified
-	targetIsSymlink := info.Mode()&os.ModeSymlink != 0
-	if targetIsSymlink && !entry.Attrs.Symlink {
-		change.Status = StatusModified
-		return change, nil
-	}
-
-	targetHash, err := state.HashFile(entry.TargetPath)
 	if err != nil {
-		if isPermissionDenied(err) {
-			targetHash, err = sudoHashFile(entry.TargetPath)
-		}
-		if err != nil {
-			if isPermissionDenied(err) {
-				change.Status = StatusSkipped
-				return change, nil
-			}
-			return nil, err
-		}
+		return nil, err
 	}
 
-	// The target moved to exactly what apply would write: only the record is stale.
-	if targetHash != existing.AppliedHash && targetHash == renderedHash {
+	// The target is exactly what apply would write: only the record is stale.
+	if targetHash == renderedHash && (existing == nil || targetHash != existing.AppliedHash) {
 		if permMismatch(entry, info) {
 			change.Status = StatusModified
 			change.PermOnly = true
 		} else {
 			change.Status = StatusStateOnly
 		}
+		return change, nil
+	}
+	if existing == nil {
+		change.Status = StatusConflict
+		change.OldHash = targetHash
 		return change, nil
 	}
 
@@ -330,6 +262,7 @@ func computeSymlinkChange(entry *source.Entry, db *state.DB) (*Change, error) {
 		return nil, err
 	}
 	change.NewHash = sourceHash
+	change.applyHash = sourceHash
 
 	existing, err := db.GetFile(entry.TargetPath)
 	if err != nil {
@@ -339,7 +272,7 @@ func computeSymlinkChange(entry *source.Entry, db *state.DB) (*Change, error) {
 		change.OldHash = existing.AppliedHash
 	}
 
-	info, err := os.Lstat(entry.TargetPath)
+	info, err := lstatTarget(entry.TargetPath)
 	if os.IsNotExist(err) {
 		if existing == nil {
 			change.Status = StatusNew
@@ -359,9 +292,11 @@ func computeSymlinkChange(entry *source.Entry, db *state.DB) (*Change, error) {
 	// A regular file or directory in the link's place never matches.
 	var targetHash string
 	if info.Mode()&os.ModeSymlink != 0 {
-		if targetHash, err = state.HashLink(entry.TargetPath); err != nil {
+		dest, err := readlinkTarget(entry.TargetPath)
+		if err != nil {
 			return nil, err
 		}
+		targetHash = state.HashLinkText(dest)
 	}
 
 	if targetHash == sourceHash {
@@ -450,9 +385,9 @@ func Diff(change *Change, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, 
 // now and the one apply will create.
 func symlinkDiff(entry *source.Entry) string {
 	var lines []string
-	if old, err := os.Readlink(entry.TargetPath); err == nil {
+	if old, err := readlinkTarget(entry.TargetPath); err == nil {
 		lines = append(lines, "- -> "+old)
-	} else if _, err := os.Lstat(entry.TargetPath); err == nil {
+	} else if Exists(entry.TargetPath) {
 		lines = append(lines, "- (not a symlink)")
 	}
 	if dest, err := os.Readlink(entry.SourcePath); err == nil {

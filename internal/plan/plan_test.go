@@ -3,6 +3,7 @@ package plan
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,18 +104,25 @@ func TestOrphans(t *testing.T) {
 		"app/keep.conf": "x\n",
 		"app/gone.conf": "y\n",
 	})
+	app := filepath.Join(os.Getenv("STATEMATE_DIR"), "app")
+	if err := os.Symlink("/nowhere", filepath.Join(app, "gone.link#link")); err != nil {
+		t.Fatal(err)
+	}
 	p := newPlan(t)
 	apply(t, p)
 
-	if err := os.Remove(filepath.Join(os.Getenv("STATEMATE_DIR"), "app", "gone.conf")); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"gone.conf", "gone.link#link"} {
+		if err := os.Remove(filepath.Join(app, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	orphans, err := newPlan(t).Orphans()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(home, "gone.conf"); len(orphans) != 1 || orphans[0] != want {
-		t.Errorf("got %v, want [%s]", orphans, want)
+	slices.Sort(orphans)
+	if want := []string{filepath.Join(home, "gone.conf"), filepath.Join(home, "gone.link")}; !slices.Equal(orphans, want) {
+		t.Errorf("got %v, want %v", orphans, want)
 	}
 }
 

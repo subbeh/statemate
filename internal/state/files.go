@@ -107,7 +107,12 @@ func HashLink(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return HashBytes([]byte("symlink:" + dest)), nil
+	return HashLinkText(dest), nil
+}
+
+// HashLinkText is HashLink for link text that is already read.
+func HashLinkText(dest string) string {
+	return HashBytes([]byte("symlink:" + dest))
 }
 
 func HashBytes(data []byte) string {
