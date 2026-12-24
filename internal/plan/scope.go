@@ -143,12 +143,16 @@ func matchesPath(entry *source.Entry, pattern, sourceDir string) bool {
 		strings.HasPrefix(entry.TargetPath, pattern+"/") {
 		return true
 	}
-	// A relative directory is also taken from the current directory, so
+	// A relative path is also taken from the current directory, so
 	// `mate apply .config/nvim` run in ~ covers everything under ~/.config/nvim,
 	// and `.config` run inside a source covers that source's .config.
 	if !filepath.IsAbs(pattern) {
 		if cwd, err := os.Getwd(); err == nil {
 			abs := filepath.Join(cwd, pattern)
+			// A source file also goes by its name without the attributes.
+			if entry.TargetPath == abs || entry.SourcePath == abs || filepath.Join(filepath.Dir(entry.SourcePath), entry.Name) == abs {
+				return true
+			}
 			if strings.HasPrefix(entry.TargetPath, abs+"/") || strings.HasPrefix(entry.SourcePath, abs+"/") {
 				return true
 			}

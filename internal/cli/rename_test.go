@@ -147,18 +147,24 @@ func TestDeleteAndRename_LeaveAnotherSourcesTarget(t *testing.T) {
 			writeFile(t, filepath.Join(r.dir, "app", "set.json#profile:here"), "here\n", 0644)
 			there := filepath.Join(r.dir, "app", "set.json#profile:there")
 			writeFile(t, there, "there\n", 0644)
+			// mate has no record of this one: it is not deployed here.
+			mine := filepath.Join(r.dir, "app", "mine.json#profile:there")
+			writeFile(t, mine, "there\n", 0644)
+			writeFile(t, filepath.Join(r.home, "mine.json"), "by hand\n", 0644)
 			if err := r.apply(t, nil, ""); err != nil {
 				t.Fatal(err)
 			}
-			args := []string{there}
-			if name == "rename" {
-				args = append(args, "new.json")
+			for _, src := range []string{there, mine} {
+				args := []string{src}
+				if name == "rename" {
+					args = append(args, "new-"+strings.SplitN(filepath.Base(src), "#", 2)[0])
+				}
+				if err := runOn(t, run, args...); err != nil {
+					t.Fatal(err)
+				}
+				wantFiles(t, filepath.Dir(src), map[string]bool{filepath.Base(src): false})
 			}
-			if err := runOn(t, run, args...); err != nil {
-				t.Fatal(err)
-			}
-			wantFiles(t, r.home, map[string]bool{"set.json": true, "new.json": false})
-			wantFiles(t, filepath.Dir(there), map[string]bool{filepath.Base(there): false})
+			wantFiles(t, r.home, map[string]bool{"set.json": true, "new-set.json": false, "mine.json": true, "new-mine.json": false})
 			if out := runStatusOutput(t); strings.Contains(out, "set.json") {
 				t.Errorf("set.json should still be up to date:\n%s", out)
 			}

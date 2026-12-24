@@ -98,17 +98,18 @@ func TestScope_FilterSourcePaths(t *testing.T) {
 	})
 }
 
-// A directory given relative to the current directory scopes to the files under
-// it, which is what completing a directory offers.
-func TestMatchesPathRelativeDirectory(t *testing.T) {
+// A path given relative to the current directory scopes to that file, or to the
+// files under that directory, which is what completing one offers.
+func TestMatchesPathRelativeToCurrentDirectory(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(home)
 	e := &source.Entry{
-		SourcePath: "/repo/app/.config/app/app.conf",
+		SourcePath: "/repo/app/.config/app/app.conf#tmpl",
 		SourceDir:  "/repo/app",
+		Name:       "app.conf",
 		RelPath:    ".config/app/app.conf",
 		TargetPath: filepath.Join(home, ".config", "app", "app.conf"),
 	}
@@ -117,9 +118,18 @@ func TestMatchesPathRelativeDirectory(t *testing.T) {
 		".config":     true,
 		".config/ap":  false,
 		"elsewhere":   false,
+
+		"./.config/app/app.conf": true,
+		"./.config":              true,
+		"./app.conf":             false, // a bare app.conf matches in any directory
 	} {
 		if got := matchesPath(e, pattern, "/repo"); got != want {
 			t.Errorf("matchesPath(%q) = %v, want %v", pattern, got, want)
 		}
+	}
+
+	e.SourcePath = filepath.Join(home, "app.conf#tmpl")
+	if !matchesPath(e, "./app.conf", home) {
+		t.Error("./app.conf should match the source file app.conf#tmpl beside it")
 	}
 }

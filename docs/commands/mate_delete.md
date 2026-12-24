@@ -13,6 +13,7 @@ directory. The file may come from any source, not only the current profile's.
 Every target of the file is deleted as well unless --keep-target is given, and
 the deletion is confirmed unless --force (or --noconfirm) is. A target that
 another source file deployed, such as the variant for another profile, stays.
+So does one that mate never deployed, when the file is not for this profile.
 
 The source is deleted last. If a target cannot be removed, the source is still
 there and the command can be run again.
