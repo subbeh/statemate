@@ -562,3 +562,19 @@ func TestApply_CleanRemovesInScopeOrphans(t *testing.T) {
 		})
 	}
 }
+
+// A #before script may write a var_file, so #after scripts must see its values.
+func TestApply_AfterScriptUsesReloadedVars(t *testing.T) {
+	r := newHookRepo(t, "sources: [app]\nvar_files: [vars.yaml]\nvariables: {token: old}\n")
+	writeFile(t, filepath.Join(r.dir, ".matescripts", "gen.sh#always#before"),
+		"#!/bin/sh\necho 'token: new' > \"$STATEMATE_DIR/vars.yaml\"\n", 0755)
+	writeFile(t, filepath.Join(r.dir, ".matescripts", "use.sh#always#after#tmpl"),
+		"#!/bin/sh\ntouch \"$MARKS/{{ .Vars.token }}\"\n", 0755)
+
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !r.ran("new") || r.ran("old") {
+		t.Error("the #after script rendered the variables from before the reload")
+	}
+}

@@ -182,7 +182,11 @@ func ComputeSync(cfg *config.Config, profileName string, sources []string, opts 
 
 	var results []SyncResult
 
-	for managerName, pkgs := range managerPkgs {
+	for _, managerName := range config.PackageManagers {
+		pkgs, ok := managerPkgs[managerName]
+		if !ok {
+			continue
+		}
 		manager, err := getManager(managerName, cfg.AURHelper)
 		if err != nil {
 			continue

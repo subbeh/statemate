@@ -474,3 +474,27 @@ func TestComputeSync_ResolvesManagersPerItem(t *testing.T) {
 		t.Errorf("missing per manager = %v, want %v", got, want)
 	}
 }
+
+func TestComputeSync_ManagersInListedOrder(t *testing.T) {
+	withFakeManager(t, &fakeManager{})
+	managers := make(map[string]string)
+	for _, m := range config.PackageManagers {
+		managers[m] = "git"
+	}
+	cfg := &config.Config{Packages: config.PackageList{{Name: "git", Managers: managers}}}
+
+	// Map order varies between runs, so one run could pass by chance.
+	for range 20 {
+		results, err := ComputeSync(cfg, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range results {
+			got = append(got, r.Manager)
+		}
+		if !reflect.DeepEqual(got, config.PackageManagers) {
+			t.Fatalf("managers: got %v, want %v", got, config.PackageManagers)
+		}
+	}
+}
