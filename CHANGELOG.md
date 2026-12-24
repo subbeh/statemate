@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
 ### Added
 - `cargo` is a package manager: `- workmux: cargo` installs a Rust CLI tool with `cargo install`. `mate packages apply --prune` now also offers to remove the cargo tools you have not declared, and with `-y` removes them without asking
 
 ### Changed
+- **Breaking:** the path given to `mate apply`, `mate status` and `mate diff` is an ordinary path, as for `mate edit`: absolute, under `~`, or relative to the current directory, and otherwise relative to the source directory. A bare name such as `app.conf`, or part of a path such as `app/app.conf`, no longer matches files elsewhere; the error lists the paths you may have meant. Scripts that pass a name need the path instead
+- **Breaking:** package installs no longer take a piped answer, as from `yes |`. Without a terminal, pass `-y` to `mate packages apply` or `--yes` to `mate init`. `mate apply` skips them with a warning, unless you pass `--force`, which also overwrites conflicts
 - When secret references are wrong, such as a field that is not in the vault, `mate apply` and `mate secrets update` cache the secrets they did find, name every wrong reference and fail. They saved nothing and named only the first. `mate secrets update` no longer asks whether to continue with the cached secrets
 - `mate status`, `mate diff` and `mate apply <path>` list every secret that is missing from the cache, not only the first. `mate apply <path>` also stops, before it writes anything, for one that only a hook needs. The hook used to fail after the files were written
 - `mate secrets list` and `mate secrets status` say why the secrets cache cannot be read. They listed every secret as not fetched. `mate apply` and `mate secrets update` warn when they replace such a cache
@@ -18,7 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mate apply`, `mate init` and `mate packages apply` ask about package installs with the prompt of scripts and hooks: `[Y]es / [n]o / [a]ll / [q]uit`. Enter installs, where it used to skip, and `[a]ll` given to a script covers the packages after it
 - When one package manager fails to install, the others still do, and the error names the one that failed. `mate apply` then stops before hooks and `#after` scripts, as before
 - `mate packages apply --prune` asks about removals separately, after the installs, and only `y` removes. One answer used to cover both. Nothing is removed when an install failed
-- `mate packages apply` and the package installs of `mate init` no longer take a piped answer. Without a terminal, pass `-y`, or `--yes` for `mate init`
 - `[n]o` at a hook prompt means the same as for a script: the next `mate apply` asks again. The new `[s]kip` settles the hook without running it, as `[n]o` did
 - Without a terminal, one warning at the end of `mate apply` lists the skipped scripts, hooks and package installs. There were up to four, the first before any file was written
 - `mate apply <path>` and `mate apply --source` remember the `#onchange` scripts they leave out, such as one in the repository root. `mate status` lists them as pending, and the next full `mate apply` offers them. They were never run for those changes
@@ -27,7 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shell completion never runs `identity_command`, so Tab does not open a password prompt. Encrypted files, which it cannot compare without the key, are always offered
 - `mate apply` needs the age identity only when the run has something to decrypt, so a machine without the key can apply the sources that do not need it
 - An invalid key in `age.recipients` stops commands that encrypt nothing too, such as `mate status`
-- **Breaking:** the path given to `mate apply`, `mate status` and `mate diff` is an ordinary path, as for `mate edit`: absolute, under `~`, or relative to the current directory, and otherwise relative to the source directory. A bare name such as `app.conf`, or part of a path such as `app/app.conf`, no longer matches files elsewhere; the error lists the paths you may have meant. Scripts that pass a name need the path instead
 - A path to a source's own directory covers its files, also as an absolute path. `mate apply` then says that `--source` would run the source's scripts and packages too
 - `mate status` with a path or `--source` lists the orphans that `mate apply --clean` removes for it. With `--source` it listed none
 - `mate clean` takes a directory for the orphans under it, asking for each
@@ -59,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mate add` works when a `var_files` file is `#enc`. It failed, claiming that no age identity was configured
 - `mate diff` always says how many files it could not read. It only did when there was nothing else to show, and counted files outside the given path or `--source`
 - `mate apply --clean` no longer removes the target of a file that a `#before` script put back in the source
-- When a write, package install or script fails, `mate apply` no longer forgets the hooks of the files it had already written: they stay pending for the next apply. It also still prints the summary, and names the files it left alone
+- When writing a file fails, `mate apply` no longer forgets the hooks of the files it had already written: they stay pending for the next apply. It also still prints the summary and names the files it left alone, as it now does when a package install or script fails
 - The conflict prompt no longer offers `[i]mport` for a `generate:` entry, where it always failed
 - `mate delete` and `mate rename` change the source last. When a target could not be changed, for example because sudo was refused, the source was already deleted or renamed; now it is untouched and the command can be run again
 - `mate delete` and `mate rename` change every target of a file that a `targets` key deploys to several places. Only the first one was deleted or renamed
