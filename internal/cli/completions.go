@@ -135,9 +135,23 @@ func completePendingFiles(cmd *cobra.Command, args []string, toComplete string) 
 	return completions, cobra.ShellCompDirectiveNoFileComp
 }
 
-func completeSources(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+// completionConfig resolves the config and profile without validating them, since
+// a mistake in the config should not take completion away.
+func completionConfig(cmd *cobra.Command) (*config.Config, string, error) {
 	cfgPath, _ := cmd.Flags().GetString("config")
 	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
+	if err != nil {
+		return nil, "", err
+	}
+	profileName, _ := cmd.Flags().GetString("profile")
+	if profileName == "" {
+		profileName = profile.Detect(cfg)
+	}
+	return cfg, profileName, nil
+}
+
+func completeSources(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	cfg, _, err := completionConfig(cmd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -165,8 +179,7 @@ func completeSources(cmd *cobra.Command, args []string, toComplete string) ([]st
 }
 
 func completeProfiles(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
+	cfg, _, err := completionConfig(cmd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -184,15 +197,9 @@ func completeScripts(cmd *cobra.Command, args []string, toComplete string) ([]st
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
+	cfg, profileName, err := completionConfig(cmd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
-	}
-
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
 	}
 
 	sources := profile.ResolveSources(cfg, profileName)
@@ -252,15 +259,9 @@ func completeSourceDirs(cmd *cobra.Command, args []string, toComplete string) ([
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath, config.WithoutIdentityCommand())
+	cfg, profileName, err := completionConfig(cmd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
-	}
-
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
 	}
 
 	sources := profile.ResolveSources(cfg, profileName)

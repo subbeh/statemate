@@ -168,7 +168,7 @@ func (s *applySession) scan() (*target.ComputeResult, []string, error) {
 	// out to fetch secrets. Source scope still does, since its templates may
 	// need them.
 	if env.Secrets != nil && s.scope.Path == "" {
-		if err := fetchMissingSecrets(env.Config, env.Secrets, env.Enc, env.Profile, s.sources, s.dryRun, s.list); err != nil {
+		if err := fetchMissingSecrets(env, s.sources, s.dryRun, s.list); err != nil {
 			return nil, nil, err
 		}
 	}

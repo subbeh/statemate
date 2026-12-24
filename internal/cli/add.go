@@ -72,19 +72,11 @@ func init() {
 }
 
 func runAdd(cmd *cobra.Command, args []string) error {
-	cfgPath, _ := cmd.Flags().GetString("config")
-
-	cfg, err := config.Load(cfgPath)
+	env, err := newEnv(cmd)
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return err
 	}
-
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
-	}
-	sources := profile.ResolveSources(cfg, profileName)
-	absSources := cfg.ResolveSourcePaths(sources)
+	cfg, absSources := env.Config, env.SourcePaths
 	if len(absSources) == 0 {
 		return fmt.Errorf("no sources configured")
 	}
@@ -99,12 +91,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("file not found: %s", targetPath)
 	}
 
-	env, err := plan.FromConfig(cfg, profileName)
-	if err != nil {
-		return err
-	}
-	scanner := env.Scanner
-	tree, err := scanner.Scan(absSources)
+	tree, err := env.Scanner.Scan(absSources)
 	if err != nil {
 		return fmt.Errorf("scanning sources: %w", err)
 	}
@@ -150,7 +137,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		// Must offer the same list that absSources is indexed from: cfg.Sources
 		// omits profile-provided sources, so showing it both hid valid choices and
 		// mapped the selection to the wrong source.
-		idx, err := promptSourceSelection(sources)
+		idx, err := promptSourceSelection(profile.ResolveSources(cfg, env.Profile))
 		if err != nil {
 			return err
 		}

@@ -145,3 +145,51 @@ func TestApply_IdentityFailsToLoad(t *testing.T) {
 		})
 	}
 }
+
+// Commands that work from the config name a mistake in it. The ones that help to
+// find it keep working.
+func TestInvalidConfig(t *testing.T) {
+	r, _, encrypted := newIdentityRepo(t, "sources: [app, other]\nprofiles:\n  a: {extends: nope}\n", "echo {key}")
+	encrypted("vars.yaml#enc", "b: 2\n")
+	const mistake = `profile "a" extends unknown profile "nope"`
+
+	for _, args := range [][]string{
+		{"status"}, {"scripts", "list"}, {"scripts", "run", "hello.sh"}, {"packages", "list"}, {"packages", "apply"},
+		{"secrets", "list"}, {"add", filepath.Join(r.home, ".vimrc")}, {"cat", filepath.Join(r.dir, "vars.yaml#enc")},
+	} {
+		if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), mistake) {
+			t.Errorf("mate %s: got %v, want the mistake in the config", strings.Join(args, " "), err)
+		}
+	}
+	if r.ran("hello.sh") {
+		t.Error("scripts run should not have run the script")
+	}
+
+	for _, tc := range []struct {
+		want string
+		args []string
+	}{
+		{"Profile: (none)", []string{"profile"}},
+		{r.dir, []string{"config", "source-dir"}},
+		{"a\n", []string{"__complete", "status", "--profile", ""}},
+		{"app\n", []string{"__complete", "status", "--source", ""}},
+		{"hello.sh\n", []string{"__complete", "scripts", "run", ""}},
+	} {
+		if out, err := execute(t, tc.args...); err != nil || !strings.Contains(out, tc.want) {
+			t.Errorf("mate %s: got %q, %v, want %q", strings.Join(tc.args, " "), out, err, tc.want)
+		}
+	}
+}
+
+// Neither needs what is in the var_files, so a missing key does not matter.
+func TestVarFileThatCannotBeDecrypted(t *testing.T) {
+	r, _, encrypted := newIdentityRepo(t, "sources: [app, other]\nvar_files: [vars.yaml]\n", "exit 1")
+	encrypted("vars.yaml#enc", "b: 2\n")
+
+	if out, err := execute(t, "scripts", "list"); err != nil || !strings.Contains(out, "hello.sh") {
+		t.Errorf("scripts list: got %q, %v", out, err)
+	}
+	if _, err := execute(t, "scripts", "run", "hello.sh"); err != nil || !r.ran("hello.sh") {
+		t.Errorf("scripts run of a script that is no template: %v", err)
+	}
+}

@@ -11,10 +11,8 @@ import (
 	"github.com/olekukonko/tablewriter"
 	"github.com/olekukonko/tablewriter/tw"
 	"github.com/spf13/cobra"
-	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
-	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/util"
 )
 
@@ -84,28 +82,15 @@ func init() {
 }
 
 func runPackagesList(cmd *cobra.Command, args []string) error {
-	cfgPath, _ := cmd.Flags().GetString("config")
-
-	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
-	}
-
-	env, err := plan.FromConfig(cfg, profileName)
+	env, err := newEnv(cmd)
 	if err != nil {
 		return err
 	}
-	tmplCtx := env.TmplCtx
+	cfg := env.Config
 
-	sources := profile.ResolveSources(cfg, profileName)
-	results, err := packages.ComputeSync(cfg, profileName, cfg.ResolveSourcePaths(sources),
+	results, err := packages.ComputeSync(cfg, env.Profile, env.SourcePaths,
 		packages.WithVerbose(packagesDescriptions), packages.WithExtras(packagesShowAll),
-		packages.WithDirConfigRenderer(plan.DirConfigRenderer(tmplCtx)))
+		packages.WithDirConfigRenderer(plan.DirConfigRenderer(env.TmplCtx)))
 	if err != nil {
 		return fmt.Errorf("computing sync: %w", err)
 	}
@@ -192,27 +177,14 @@ func runPackagesList(cmd *cobra.Command, args []string) error {
 }
 
 func runPackagesApply(cmd *cobra.Command, args []string) error {
-	cfgPath, _ := cmd.Flags().GetString("config")
-
-	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
-	}
-
-	env, err := plan.FromConfig(cfg, profileName)
+	env, err := newEnv(cmd)
 	if err != nil {
 		return err
 	}
-	tmplCtx := env.TmplCtx
+	cfg := env.Config
 
-	sources := profile.ResolveSources(cfg, profileName)
-	results, err := packages.ComputeSync(cfg, profileName, cfg.ResolveSourcePaths(sources),
-		packages.WithExtras(packagesPrune), packages.WithDirConfigRenderer(plan.DirConfigRenderer(tmplCtx)))
+	results, err := packages.ComputeSync(cfg, env.Profile, env.SourcePaths,
+		packages.WithExtras(packagesPrune), packages.WithDirConfigRenderer(plan.DirConfigRenderer(env.TmplCtx)))
 	if err != nil {
 		return fmt.Errorf("computing sync: %w", err)
 	}

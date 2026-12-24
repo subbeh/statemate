@@ -38,18 +38,27 @@ type Env struct {
 	cfgPath string
 }
 
-// NewEnv loads and validates the config at cfgPath, and detects the profile
+// LoadConfig loads and validates the config at cfgPath, and detects the profile
 // when profileName is empty.
-func NewEnv(cfgPath, profileName string, opts ...config.LoadOption) (*Env, error) {
+func LoadConfig(cfgPath, profileName string, opts ...config.LoadOption) (*config.Config, string, error) {
 	cfg, err := config.Load(cfgPath, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
+		return nil, "", fmt.Errorf("loading config: %w", err)
 	}
 	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid config: %w", err)
+		return nil, "", fmt.Errorf("invalid config: %w", err)
 	}
 	if profileName == "" {
 		profileName = profile.Detect(cfg)
+	}
+	return cfg, profileName, nil
+}
+
+// NewEnv builds the Env for what LoadConfig returns.
+func NewEnv(cfgPath, profileName string, opts ...config.LoadOption) (*Env, error) {
+	cfg, profileName, err := LoadConfig(cfgPath, profileName, opts...)
+	if err != nil {
+		return nil, err
 	}
 	e, err := FromConfig(cfg, profileName)
 	if err != nil {

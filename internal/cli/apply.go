@@ -126,31 +126,15 @@ func runApply(cmd *cobra.Command, args []string) error {
 	return applyWith(cmd, args, applyFlags)
 }
 
-func fetchMissingSecrets(cfg *config.Config, mgr *secrets.Manager, enc *encrypt.AgeEncryptor, profileName string, sourcePaths []string, dryRun, list bool) error {
-	templateFiles := discoverTemplateFiles(cfg, profileName, sourcePaths)
-	if len(templateFiles) == 0 {
-		return nil
-	}
-
-	var decryptFn func([]byte) ([]byte, error)
-	var ctxOpts []template.ContextOption
-	if enc.CanDecrypt() {
-		decryptFn = enc.Decrypt
-		ctxOpts = append(ctxOpts, template.WithDecrypt(enc.Decrypt))
-	}
-
-	tmplCtx, err := template.NewContext(cfg, profileName, ctxOpts...)
-	if err != nil {
-		return nil
-	}
-
-	items := secrets.DiscoverByRendering(templateFiles, tmplCtx, decryptFn)
+func fetchMissingSecrets(env *plan.Env, sourcePaths []string, dryRun, list bool) error {
+	mgr := env.Secrets
+	items := referencedSecrets(env, sourcePaths)
 	if len(items) == 0 {
 		return nil
 	}
 
 	// Otherwise the cache reads as empty, and every secret as missing.
-	if err := enc.LoadIdentity(); err != nil {
+	if err := env.Enc.LoadIdentity(); err != nil {
 		return fmt.Errorf("reading the secrets cache: %w", err)
 	}
 	cached := mgr.ListCached()

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `mate add`, `mate cat`, `mate packages`, `mate scripts` and `mate secrets` stop at a mistake in the configuration and name it, as `mate status` does, such as a profile that extends one that does not exist or a missing source directory. They ignored it
 - `identity_command` runs at most once per command, and only when there is something to decrypt. Most commands ran it twice, even with nothing to decrypt, and `mate apply` with a `#before` script three times
 - Shell completion never runs `identity_command`, so Tab does not open a password prompt. Encrypted files, which it cannot compare without the key, are always offered
 - `mate apply` needs the age identity only when the run has something to decrypt, so a machine without the key can apply the sources that do not need it
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- `mate apply` runs the command of a `{{ cmd "…" }}` in `variables` once before it asks to apply, not twice
 - When the age identity fails to load, an `#enc` include says why. It claimed that no age identity was configured
 - `mate delete` and `mate rename` of a file for another profile leave a target alone that mate never deployed. A file you wrote there by hand was deleted or renamed
 - `mate apply`, `mate status` and `mate diff` accept `./file`, `../file` and a directory with a trailing slash, as shell completion writes it. They answered `no files match`
