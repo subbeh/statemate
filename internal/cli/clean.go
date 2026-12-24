@@ -93,7 +93,10 @@ func runClean(cmd *cobra.Command, args []string) error {
 			orphanSet[o] = true
 		}
 		for _, arg := range args {
-			path := expandPath(arg)
+			path, err := util.AbsPath(arg)
+			if err != nil {
+				return err
+			}
 			if !orphanSet[path] {
 				return fmt.Errorf("not an orphan: %s", path)
 			}

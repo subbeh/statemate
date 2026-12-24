@@ -24,7 +24,8 @@ This renames every target of the file and then the source file, and updates
 tracking. If a target cannot be renamed, the source keeps its name and the
 command can be run again. A target you edited by hand is renamed as it is, and
 still shows as a conflict. A target that another source file deployed, such as
-the variant for another profile, stays.
+the variant for another profile, stays. So does one that mate never deployed,
+when the file is not for this profile.
 
 <source> names the file by its source, with or without the attributes, or by
 its target. It is a path like any other: absolute, under ~, or relative to the
@@ -96,7 +97,7 @@ func runRename(cmd *cobra.Command, args []string) error {
 	}
 	defer func() { _ = db.Close() }()
 
-	entries, err = ownTargets(entries, db)
+	entries, err = ownTargets(env, entries, db)
 	if err != nil {
 		return err
 	}

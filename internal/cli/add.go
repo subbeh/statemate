@@ -16,7 +16,6 @@ import (
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/source"
-	"github.com/subbeh/statemate/internal/template"
 	"github.com/subbeh/statemate/internal/util"
 )
 
@@ -159,13 +158,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		sourceDir = absSources[idx]
 	}
 
-	tmplCtx, err := template.NewContext(cfg, profileName)
-	if err != nil {
-		return fmt.Errorf("creating template context: %w", err)
-	}
-	renderer := func(data []byte) ([]byte, error) {
-		return template.Render(data, tmplCtx)
-	}
+	renderer := plan.DirConfigRenderer(env.TmplCtx)
 
 	if !info.IsDir() {
 		return addFileToSource(targetPath, info, sourceDir, cfg, tree, renderer)

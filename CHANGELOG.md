@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- `mate delete` and `mate rename` of a file for another profile leave a target alone that mate never deployed. A file you wrote there by hand was deleted or renamed
+- `mate apply`, `mate status` and `mate diff` accept `./file`, `../file` and a directory with a trailing slash, as shell completion writes it. They answered `no files match`
+- `mate clean` accepts a path relative to the current directory. It answered `not an orphan`
+- `mate add` works when a `var_files` file is `#enc`. It failed, claiming that no age identity was configured
+- `mate diff` always says how many files it could not read. It only did when there was nothing else to show, and counted files outside the given path or `--source`
 - `mate apply --clean` no longer removes the target of a file that a `#before` script put back in the source
 - When a write, package install or script fails, `mate apply` no longer forgets the hooks of the files it had already written: they stay pending for the next apply. It also still prints the summary, and names the files it left alone
 - The conflict prompt no longer offers `[i]mport` for a `generate:` entry, where it always failed

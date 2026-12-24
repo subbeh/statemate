@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -80,10 +81,17 @@ func runDiff(cmd *cobra.Command, args []string) error {
 		changes = filtered
 	}
 
-	if len(changes) == 0 {
-		if len(result.Skipped) > 0 {
-			fmt.Fprintf(os.Stderr, "%s %d file(s) skipped (permission denied, use --sudo to check)\n", color.YellowString("Warning:"), len(result.Skipped))
+	skipped := 0
+	for _, e := range tree.Entries {
+		if slices.Contains(result.Skipped, e.TargetPath) && scope.Matches(e, cfg.SourceDir()) {
+			skipped++
 		}
+	}
+	if skipped > 0 {
+		defer fmt.Fprintf(os.Stderr, "%s %d file(s) skipped (permission denied, use --sudo to check)\n", color.YellowString("Warning:"), skipped)
+	}
+
+	if len(changes) == 0 {
 		fmt.Println(color.GreenString("No changes"))
 		return nil
 	}

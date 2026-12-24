@@ -147,6 +147,7 @@ func TestApplyScoped_RunsHooksForWrittenFiles(t *testing.T) {
 	}{
 		{name: "no scope", lifecycle: true},
 		{name: "path scope", args: []string{"app.conf"}},
+		{name: "directory with a trailing slash", args: []string{"app/.config/app/"}},
 		{name: "source scope", source: "app"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -737,6 +738,54 @@ func TestApply_RescansAfterBeforeScripts(t *testing.T) {
 				t.Errorf("#onchange script for .added ran = %v, want %v", r.ran("seen"), want)
 			}
 		})
+	}
+}
+
+// mate clean takes a path relative to the current directory, like rm does.
+func TestClean_RelativePath(t *testing.T) {
+	r := newHookRepo(t, "sources: [app]\n")
+	src := filepath.Join(r.dir, "app", ".old")
+	writeFile(t, src, "x\n", 0644)
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(r.home)
+	withStdin(t, "y\n")
+	if err := runOn(t, runClean, "./.old"); err != nil {
+		t.Fatal(err)
+	}
+	wantFiles(t, r.home, map[string]bool{".old": false})
+}
+
+// Files that could not be compared are counted next to the diffs of the others,
+// but not when they are outside the scope.
+func TestDiff_CountsUnreadableFiles(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: every target is readable")
+	}
+	r := newHookRepo(t, "sources: [app, other]\n")
+	bin := t.TempDir()
+	writeFile(t, filepath.Join(bin, "sudo"), "#!/bin/sh\nexit 1\n", 0755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	locked := filepath.Join(r.home, ".config", "app")
+	writeFile(t, filepath.Join(locked, "app.conf"), "by hand\n", 0644)
+	if err := os.Chmod(locked, 0000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
+
+	for _, tc := range []struct {
+		args    []string
+		skipped bool
+	}{{nil, true}, {[]string{"other.txt"}, false}} {
+		var err error
+		out := output(t, func() { err = runOn(t, runDiff, tc.args...) })
+		if err != nil || !strings.Contains(out, "other.txt") || strings.Contains(out, "1 file(s) skipped") != tc.skipped {
+			t.Errorf("diff %v: want the skipped file counted = %v, got error %v and:\n%s", tc.args, tc.skipped, err, out)
+		}
 	}
 }
 

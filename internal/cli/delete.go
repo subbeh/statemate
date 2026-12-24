@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/plan"
@@ -25,6 +26,7 @@ directory. The file may come from any source, not only the current profile's.
 Every target of the file is deleted as well unless --keep-target is given, and
 the deletion is confirmed unless --force (or --noconfirm) is. A target that
 another source file deployed, such as the variant for another profile, stays.
+So does one that mate never deployed, when the file is not for this profile.
 
 The source is deleted last. If a target cannot be removed, the source is still
 there and the command can be run again.
@@ -68,7 +70,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	}
 	defer func() { _ = db.Close() }()
 
-	entries, err = ownTargets(entries, db)
+	entries, err = ownTargets(env, entries, db)
 	if err != nil {
 		return err
 	}
@@ -120,15 +122,25 @@ func runDelete(cmd *cobra.Command, args []string) error {
 }
 
 // ownTargets leaves out the targets that another source file put in place, such
-// as this profile's variant of a file that is deleted for another profile.
-func ownTargets(entries []*source.Entry, db *state.DB) ([]*source.Entry, error) {
+// as this profile's variant of a file that is deleted for another profile. One
+// without a record is only ours when this profile deploys the file there.
+func ownTargets(env *plan.Env, entries []*source.Entry, db *state.DB) ([]*source.Entry, error) {
+	p, err := env.Plan()
+	if err != nil {
+		return nil, err
+	}
+	deployed := func(e *source.Entry) bool {
+		return slices.ContainsFunc(p.Tree.Files(), func(d *source.Entry) bool {
+			return d.SourcePath == e.SourcePath && d.TargetPath == e.TargetPath
+		})
+	}
 	var own []*source.Entry
 	for _, e := range entries {
 		rec, err := db.GetFile(e.TargetPath)
 		if err != nil {
 			return nil, err
 		}
-		if rec == nil || !otherFile(rec.SourcePath, e.SourcePath) {
+		if (rec == nil && deployed(e)) || (rec != nil && !otherFile(rec.SourcePath, e.SourcePath)) {
 			own = append(own, e)
 		}
 	}

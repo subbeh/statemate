@@ -405,17 +405,25 @@ func TestAddDirectoryEncrypted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg = append(cfg, []byte("age:\n  recipients: ["+identity.Recipient().String()+"]\n")...)
+	// Reading an encrypted var_file takes the identity as well.
+	keyPath := filepath.Join(filepath.Dir(cfgPath), "key.txt")
+	writeAddTestFile(t, keyPath, identity.String()+"\n")
+	cfg = append(cfg, []byte("var_files: [vars.yaml#enc]\nage:\n  identity: "+keyPath+"\n  recipients: ["+identity.Recipient().String()+"]\n")...)
 	writeAddTestFile(t, cfgPath, string(cfg))
+	enc, err := encrypt.NewAgeEncryptor(identity.String(), "", []string{identity.Recipient().String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars, err := enc.Encrypt([]byte("token: x\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAddTestFile(t, filepath.Join(filepath.Dir(cfgPath), "vars.yaml#enc"), string(vars))
 	dir := filepath.Join(filepath.Dir(file), "secrets")
 	for _, name := range []string{"one", "nested/two"} {
 		writeAddTestFile(t, filepath.Join(dir, name), "secret "+name)
 	}
 	if err := executeAdd(t, "-c", cfgPath, "-s", "base", "--encrypt", dir); err != nil {
-		t.Fatal(err)
-	}
-	enc, err := encrypt.NewAgeEncryptor(identity.String(), "", nil)
-	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"one", "nested/two"} {
