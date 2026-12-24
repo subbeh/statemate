@@ -129,6 +129,8 @@ type Executor struct {
 	// ranAsHook holds the paths of scripts a hook already ran in this
 	// invocation, so their own #after trigger does not run them a second time.
 	ranAsHook map[string]bool
+	// settled holds the paths of scripts that ran or were marked as done.
+	settled map[string]bool
 }
 
 // WithChangedSources tells the executor which sources have pending changes, so
@@ -388,6 +390,27 @@ func (e *Executor) RunAsHook(script *Script, env []string) error {
 	return e.recordRun(script)
 }
 
+// MarkPending records the #onchange scripts that are due and not settled yet. Call
+// it before the changes are applied: afterwards nothing triggers them again.
+func (e *Executor) MarkPending(scripts Scripts) error {
+	for _, script := range scripts {
+		if script.Frequency != FreqOnchange || e.settled[script.Path] {
+			continue
+		}
+		due, _, err := e.shouldRun(script)
+		if err != nil {
+			return fmt.Errorf("checking script %s: %w", script.Name, err)
+		}
+		if !due {
+			continue
+		}
+		if err := e.db.SetPendingScript(script.Path); err != nil {
+			return fmt.Errorf("recording pending script %s: %w", script.Name, err)
+		}
+	}
+	return nil
+}
+
 func (e *Executor) shouldRun(script *Script) (bool, string, error) {
 	return ShouldRun(script, e.db, e.changed)
 }
@@ -412,13 +435,13 @@ func ShouldRun(script *Script, db *state.DB, changed ChangedSources) (bool, stri
 		return true, "", nil
 
 	case FreqOnchange:
-		// A failed run is retried: the changes that triggered it were applied
-		// anyway, so they are no longer pending to trigger it again.
-		failed, err := db.HasScriptFailed(script.Path)
+		// Left over from an earlier apply, whose changes are in place by now and
+		// no longer trigger it.
+		pending, err := db.IsScriptPending(script.Path)
 		if err != nil {
 			return false, "", err
 		}
-		if failed {
+		if pending {
 			return true, "", nil
 		}
 		if script.Onchange != nil {
@@ -511,7 +534,7 @@ func PendingScripts(scripts Scripts, db *state.DB, changed ChangedSources) (Scri
 func (e *Executor) run(script *Script, extraEnv ...string) (err error) {
 	defer func() {
 		if err != nil && script.Frequency != FreqInit {
-			err = errors.Join(err, e.db.RecordScriptFailure(script.Path))
+			err = errors.Join(err, e.db.SetPendingScript(script.Path))
 		}
 	}()
 
@@ -587,6 +610,10 @@ func (e *Executor) recordRun(script *Script) error {
 	if e.dryRun {
 		return nil
 	}
+	if e.settled == nil {
+		e.settled = make(map[string]bool)
+	}
+	e.settled[script.Path] = true
 	switch script.Frequency {
 	case FreqOnce, FreqOnchange, FreqDaily, FreqWeekly, FreqMonthly:
 		return e.db.RecordScriptRun(script.Path, script.ContentHash)

@@ -104,7 +104,10 @@ func runClean(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	var removed []hooks.Change
+	removal, err := newRemovalHooks(env, db)
+	if err != nil {
+		return err
+	}
 	for _, path := range toRemove {
 		if !force {
 			ok, err := util.Confirm(fmt.Sprintf("Remove %s? [y/N] ", util.ShortenPath(path)), false)
@@ -121,10 +124,12 @@ func runClean(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		removed = append(removed, change)
+		if err := removal.note(change); err != nil {
+			return err
+		}
 	}
 
-	return runRemovalHooks(env, db, removed, force)
+	return removal.run(force)
 }
 
 // removeOrphan deletes an orphaned target and its record, and returns the

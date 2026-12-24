@@ -47,13 +47,13 @@ func (d *DB) RecordScriptRun(scriptPath, contentHash string) error {
 	return err
 }
 
-// RecordScriptFailure marks a script as failed until its next recorded run.
-func (d *DB) RecordScriptFailure(scriptPath string) error {
+// SetPendingScript marks a script as due until its next recorded run.
+func (d *DB) SetPendingScript(scriptPath string) error {
 	_, err := d.db.Exec(`INSERT OR IGNORE INTO script_failures (script_path) VALUES (?)`, scriptPath)
 	return err
 }
 
-func (d *DB) HasScriptFailed(scriptPath string) (bool, error) {
+func (d *DB) IsScriptPending(scriptPath string) (bool, error) {
 	var n int
 	err := d.db.QueryRow(`SELECT COUNT(*) FROM script_failures WHERE script_path = ?`, scriptPath).Scan(&n)
 	return n > 0, err

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS script_runs (
 
 CREATE INDEX IF NOT EXISTS idx_script_path ON script_runs(script_path);
 
+-- Scripts that are due but have not run, whether they failed or were never tried.
 CREATE TABLE IF NOT EXISTS script_failures (
 	script_path TEXT PRIMARY KEY
 );

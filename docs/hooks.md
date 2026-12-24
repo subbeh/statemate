@@ -229,16 +229,16 @@ a package prompt quit), when it was skipped for want of a terminal or by
 `--no-scripts`, and when it failed. Answering `[n]o` settles it: declining is not
 remembered, so run it later with `mate hooks run <name>`.
 
-Only `mate apply` records pending hooks. `mate delete` and `mate clean` confirm
-hooks unless `--force` (or `--noconfirm`) is given, and `mate rename` always
-asks.
+`mate delete`, `mate clean` and `mate rename` record the hooks they trigger in the
+same way, and the next `mate apply` offers the ones that did not run. `mate delete`
+and `mate clean` confirm hooks unless `--force` (or `--noconfirm`) is given, and
+`mate rename` always asks.
 
 ## Failure
 
 A failing step stops its hook; the remaining steps are skipped. Other hooks and
-the `#after` scripts still run, and the command exits non-zero. Under
-`mate apply`, a failed hook stays [pending](#pending-hooks) and is offered again
-on the next apply.
+the `#after` scripts still run, and the command exits non-zero. A failed hook stays
+[pending](#pending-hooks) and is offered again on the next apply.
 
 ## Checking
 

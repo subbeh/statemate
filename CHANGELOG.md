@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `mate apply <path>` and `mate apply --source` remember the `#onchange` scripts they leave out, such as one in the repository root. `mate status` lists them as pending, and the next full `mate apply` offers them. They were never run for those changes
 - `mate add`, `mate cat`, `mate packages`, `mate scripts` and `mate secrets` stop at a mistake in the configuration and name it, as `mate status` does, such as a profile that extends one that does not exist or a missing source directory. They ignored it
 - `identity_command` runs at most once per command, and only when there is something to decrypt. Most commands ran it twice, even with nothing to decrypt, and `mate apply` with a `#before` script three times
 - Shell completion never runs `identity_command`, so Tab does not open a password prompt. Encrypted files, which it cannot compare without the key, are always offered
@@ -25,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- An `#onchange` script that was due but did not run is offered again on the next `mate apply`: after `[n]o`, with `--no-scripts`, without a terminal, or when an earlier script or package install failed. It was forgotten, since its changes were already in place
+- `mate delete`, `mate clean` and `mate rename` keep a hook that failed or was skipped pending, so the next `mate apply` offers it. It was forgotten
+- `mate delete`, `mate clean` and `mate rename` stop at a broken hook before they change anything. The files were already gone when they reported it
+- `mate apply --dry-run --no-scripts` no longer prints headings for hooks and scripts it does not run
 - `mate apply` runs the command of a `{{ cmd "…" }}` in `variables` once before it asks to apply, not twice
 - When the age identity fails to load, an `#enc` include says why. It claimed that no age identity was configured
 - `mate delete` and `mate rename` of a file for another profile leave a target alone that mate never deployed. A file you wrote there by hand was deleted or renamed

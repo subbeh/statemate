@@ -75,6 +75,11 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	removal, err := newRemovalHooks(env, db)
+	if err != nil {
+		return err
+	}
+
 	if !deleteForce {
 		fmt.Println(bold("Will remove:"))
 		fmt.Printf("  Source: %s\n", util.ShortenPath(sourcePath))
@@ -107,6 +112,9 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		}
 		slog.Info("removed", "target", e.TargetPath)
 		fmt.Printf("Removed target: %s\n", util.ShortenPath(e.TargetPath))
+		if err := removal.note(hookChanges([]*source.Entry{e}, env.SourcePaths)[0]); err != nil {
+			return err
+		}
 	}
 
 	if err := os.Remove(sourcePath); err != nil && !os.IsNotExist(err) {
@@ -115,10 +123,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	slog.Info("source", "action", "delete", "path", sourcePath)
 	fmt.Printf("Removed source: %s\n", util.ShortenPath(sourcePath))
 
-	if deleteKeepTarget {
-		return nil
-	}
-	return runRemovalHooks(env, db, hookChanges(entries, env.SourcePaths), deleteForce)
+	return removal.run(deleteForce)
 }
 
 // ownTargets leaves out the targets that another source file put in place, such

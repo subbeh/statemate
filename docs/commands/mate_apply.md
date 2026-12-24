@@ -51,7 +51,8 @@ manually with 'mate scripts run'.
 
 Use --force to auto-confirm all scripts, or --no-scripts to skip them entirely
 (useful for automated runs). Without a terminal to prompt on, scripts are
-skipped with a warning.
+skipped with a warning. An #onchange script that was due but did not run stays
+pending, and the next full apply offers it again.
 
 Hooks run for the files this apply wrote, after packages and before #after
 scripts, and are confirmed the same way (without [s]kip). A failed hook does
