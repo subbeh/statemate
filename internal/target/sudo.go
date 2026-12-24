@@ -157,16 +157,18 @@ func sudoWriteFile(path string, content []byte, mode os.FileMode) error {
 	return cmd.Run()
 }
 
-func sudoMkdir(path string, mode os.FileMode) error {
+// sudoMkdir creates path unless it exists. A perm applies to an existing
+// directory too; 0 leaves its mode alone.
+func sudoMkdir(path string, perm os.FileMode) error {
 	cmd := util.Command("sudo", "mkdir", "-p", path)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil || perm == 0 {
 		return err
 	}
 
-	cmd = util.Command("sudo", "chmod", fmt.Sprintf("%o", mode), path)
+	cmd = util.Command("sudo", "chmod", fmt.Sprintf("%o", perm), path)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -192,6 +194,10 @@ func SudoPrompt() bool {
 func sudoLstat(path string) (os.FileInfo, error) {
 	out, err := util.Command("sudo", append([]string{"-n"}, statCommand(path)...)...).Output()
 	if err != nil {
+		// Both sudo and stat exit 1, so ask sudo alone which of them failed.
+		if util.Command("sudo", "-n", "true").Run() == nil {
+			return nil, &os.PathError{Op: "stat", Path: path, Err: os.ErrNotExist}
+		}
 		return nil, err
 	}
 	return parseStat(path, out)

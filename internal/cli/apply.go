@@ -218,6 +218,12 @@ func runApply(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Ask for sudo now, so targets only root can read are listed and confirmed too.
+	if !dryRun && len(pending.Skipped) > 0 {
+		if pending, err = p.Changes(true); err != nil {
+			return err
+		}
+	}
 
 	if !dryRun && !noConfirm && !force && !assumeYes && (len(pending.Changes) > 0 || len(orphans) > 0) {
 		printChanges(pending.Changes)
@@ -355,6 +361,9 @@ func runApply(cmd *cobra.Command, args []string) error {
 			fmt.Printf(", %d removed", len(orphans))
 		}
 		fmt.Printf(", %d unchanged\n", result.Skipped)
+		if n := len(result.Unreadable); n > 0 {
+			fmt.Fprintf(os.Stderr, "%s %d file(s) skipped (permission denied, apply asks for sudo)\n", color.YellowString("Warning:"), n)
+		}
 	} else {
 		parts := []string{}
 		if result.Applied > 0 {
@@ -376,9 +385,14 @@ func runApply(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	var unreadErr error
+	if !dryRun && len(result.Unreadable) > 0 {
+		unreadErr = fmt.Errorf("not applied, since the current content could not be read even with sudo (use --force to overwrite): %s", strings.Join(result.Unreadable, ", "))
+	}
+
 	// A failed hook does not stop the other hooks or the #after scripts, but
 	// the run still fails.
-	return errors.Join(cleanErr, hookRes.Err())
+	return errors.Join(cleanErr, unreadErr, hookRes.Err())
 }
 
 // scopedOrphans keeps the orphans inside the scope, matched by their target and

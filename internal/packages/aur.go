@@ -125,7 +125,7 @@ func (a *AURManager) QueryInstalled(pkgs []string) ([]Package, error) {
 			continue
 		}
 		parts := strings.Fields(line)
-		pkg := Package{Name: name}
+		pkg := Package{Name: name, InstalledAs: parts[0]}
 		if len(parts) >= 2 {
 			pkg.Version = parts[1]
 		}

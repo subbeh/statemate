@@ -175,6 +175,10 @@ func classify(entry *source.Entry, db *state.DB, opts *ComputeOpts) (*Change, er
 			change.Status = StatusNew
 		} else if isPermissionDenied(err) {
 			info, err = sudoLstat(entry.TargetPath)
+			if os.IsNotExist(err) {
+				change.Status = StatusNew
+				return change, nil
+			}
 			if err != nil {
 				change.Status = StatusSkipped
 				return change, nil
@@ -237,11 +241,11 @@ func classify(entry *source.Entry, db *state.DB, opts *ComputeOpts) (*Change, er
 	if err != nil && !os.IsNotExist(err) {
 		if isPermissionDenied(err) {
 			info, err = sudoLstat(entry.TargetPath)
-			if err != nil {
+			if err != nil && !os.IsNotExist(err) {
 				change.Status = StatusSkipped
 				return change, nil
 			}
-			targetExists = true
+			targetExists = err == nil
 		} else {
 			return nil, err
 		}

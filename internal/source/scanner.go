@@ -66,6 +66,9 @@ func (s *Scanner) scanSource(sourceDir string, tree *Tree) error {
 		return fmt.Errorf("%s: %w", dirConfigPath(sourceDir), err)
 	}
 	if dirCfg != nil {
+		if _, err := strconv.ParseUint(dirCfg.Perm, 8, 32); dirCfg.Perm != "" && err != nil {
+			return fmt.Errorf("%s: perm: %q is not an octal mode such as 600", dirConfigPath(sourceDir), dirCfg.Perm)
+		}
 		s.dirConfigs[sourceDir] = dirCfg
 	}
 
@@ -371,9 +374,11 @@ func (s *Scanner) processGenerateDirectives(sourceDir string, dirCfg *config.Dir
 
 		var perm uint32
 		if gen.Mode != "" {
-			if p, err := strconv.ParseUint(gen.Mode, 8, 32); err == nil {
-				perm = uint32(p)
+			p, err := strconv.ParseUint(gen.Mode, 8, 32)
+			if err != nil {
+				return fmt.Errorf("%s: generate %s: mode %q is not an octal mode such as 600", dirConfigPath(sourceDir), gen.Target, gen.Mode)
 			}
+			perm = uint32(p)
 		}
 
 		entry := &Entry{

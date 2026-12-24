@@ -193,7 +193,7 @@ func (b *BrewManager) QueryInstalled(pkgs []string) ([]Package, error) {
 		if prefix := brewPrefix(); prefix != "" {
 			for _, name := range unmatched {
 				if canonical := canonicalOptName(prefix, name); installed.has(canonical) {
-					result = append(result, Package{Name: name})
+					result = append(result, Package{Name: name, InstalledAs: canonical})
 				}
 			}
 		}

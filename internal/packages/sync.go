@@ -250,6 +250,11 @@ func ComputeSync(cfg *config.Config, profileName string, sources []string, opts 
 			for name := range wantedMap {
 				wantedShort[unqualifiedName(name)] = true
 			}
+			for _, p := range queried {
+				if p.InstalledAs != "" {
+					wantedShort[unqualifiedName(p.InstalledAs)] = true
+				}
+			}
 
 			for _, inst := range installed {
 				if _, ok := wantedMap[inst.Name]; ok {
