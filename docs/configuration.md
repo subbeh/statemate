@@ -418,7 +418,7 @@ generate:
 | `ignore` | Patterns as for [`ignore`](#ignore), matched against the path inside this source |
 | `owner` | Default owner for files and directories in the source |
 | `group` | Default group for files and directories |
-| `perm` | Default mode for files, octal string. Directories are not affected |
+| `perm` | Default mode for files, octal string such as `644`; anything else is an error. Directories are not affected |
 | `packages` | Packages this source needs |
 | `include` | Files to read `packages` and `variables` from — see below |
 | `generate` | Files created from inline content — see below |
@@ -541,7 +541,7 @@ generate:
 | Field | Description |
 |-------|-------------|
 | `target` | Path to write, relative to the source's target base, absolute, or starting with `~` |
-| `mode` | File mode, octal string. Default `0644` |
+| `mode` | File mode, octal string such as `600`; anything else is an error. Default `0644` |
 | `profile` | Only generate under this profile (or one extending it) |
 | `content` | The file content |
 

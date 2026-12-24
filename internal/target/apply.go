@@ -42,6 +42,8 @@ type ApplyResult struct {
 	// would be). Mode-only fixes are left out: nothing on disk changed that a
 	// hook would need to react to.
 	Written []*source.Entry
+	// Unreadable lists the targets left alone because they could not be compared.
+	Unreadable []string
 }
 
 type ChangeStatus int
@@ -144,8 +146,7 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 		// etc: /etc) need elevated access, the same way applyFile handles the
 		// parent directories of individual files.
 		if needsSudo(dir.TargetPath) {
-			// sudoMkdir chmods after creating, so this covers both steps.
-			if err := sudoMkdir(dir.TargetPath, dirMode); err != nil {
+			if err := sudoMkdir(dir.TargetPath, os.FileMode(dir.Attrs.Perm)); err != nil {
 				return nil, fmt.Errorf("creating directory %s: %w", dir.TargetPath, err)
 			}
 			if dir.Attrs.Owner != "" || dir.Attrs.Group != "" {
@@ -205,6 +206,13 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 			}
 			result.Skipped++
 			continue
+
+		case StatusSkipped:
+			// Writing it would replace content nobody has seen.
+			if !a.force {
+				result.Unreadable = append(result.Unreadable, entry.TargetPath)
+				continue
+			}
 
 		case StatusImport:
 			// An #import file whose target moved on its own: the target is
@@ -290,7 +298,7 @@ func (a *Applier) applyFile(entry *source.Entry, sourceHash string) error {
 	useSudo := needsSudo(entry.TargetPath)
 
 	if useSudo {
-		if err := sudoMkdir(filepath.Dir(entry.TargetPath), 0755); err != nil {
+		if err := sudoMkdir(filepath.Dir(entry.TargetPath), 0); err != nil {
 			return err
 		}
 	} else {

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `mate apply` no longer overwrites a target it cannot read without saying so. It asks for sudo before listing the changes, so such a target is listed and confirmed like any other. If sudo is refused, the target is left alone and the apply fails, naming it; `--force` still overwrites it
+- Writing a file with sudo no longer changes the mode of the directory it goes in: deploying to `/root` turned a `0700` `/root` into `0755`. Directories with only an `#owner` or `#group` attribute keep their mode too
+- An invalid `mode:` under `generate:`, or an invalid `perm:` in a `.mate.yaml`, is now an error. It was ignored, so a file with `mode: 0o600` was written as `0644`. If you used such a mode, write it as `600`: the next `mate apply` corrects files already deployed
+- `mate packages apply --prune` and `mate packages list --all` no longer treat a declared package as an extra when it is installed under another name, such as `kubectl` for `kubernetes-cli` or `man` for `man-db`. With `--yes`, `--prune` removed it
 - `#after#tmpl` scripts, and template scripts run by a hook, see the values a `#before` script wrote to a `var_files` file in the same `mate apply`. They rendered with the values from before it ran, while templated files already got the new ones
 - `mate packages list`, `mate status` and the install prompts always list package managers in the same order: brew, pacman, aur, uv, npm. The order changed from run to run
 

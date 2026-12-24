@@ -498,3 +498,57 @@ func TestComputeSync_ManagersInListedOrder(t *testing.T) {
 		}
 	}
 }
+
+// A package declared by an alias, or by a name another package provides, is
+// installed under a different name. --prune must not offer to remove that one.
+func TestComputeSync_AliasIsNotExtra(t *testing.T) {
+	prefix := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(prefix, "opt"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../Cellar/kubernetes-cli/1.36", filepath.Join(prefix, "opt", "kubectl")); err != nil {
+		t.Fatal(err)
+	}
+	pacman := func(installed string) string {
+		return `case "$1" in -Q | -Qm | -Qen | -Qmtt) echo "` + installed + ` 1.0" ;; esac`
+	}
+
+	for _, tc := range []struct {
+		manager, declared string
+		bins              map[string]string
+	}{
+		{"brew", "kubectl", map[string]string{"brew": `case "$1" in
+--prefix) echo "` + prefix + `" ;;
+list) [ "$2" = --formula ] && echo kubernetes-cli ;;
+leaves) echo kubernetes-cli ;;
+esac`}},
+		{"pacman", "man", map[string]string{"pacman": pacman("man-db")}},
+		{"aur", "tool", map[string]string{"pacman": pacman("tool-bin"), "yay": pacman("tool-bin")}},
+	} {
+		t.Run(tc.manager, func(t *testing.T) {
+			bin := t.TempDir()
+			for name, script := range tc.bins {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", bin)
+			cfg := &config.Config{Packages: config.PackageList{{Name: tc.declared, Managers: map[string]string{tc.manager: tc.declared}}}}
+
+			results, err := ComputeSync(cfg, "", nil, WithExtras(true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range results {
+				if r.Manager != tc.manager {
+					continue
+				}
+				if len(r.Missing()) != 0 || len(r.Extra()) != 0 {
+					t.Errorf("missing %v, extra %v; want neither", r.Missing(), r.Extra())
+				}
+				return
+			}
+			t.Fatalf("no result for %s", tc.manager)
+		})
+	}
+}

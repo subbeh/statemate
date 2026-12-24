@@ -240,3 +240,6 @@ Homebrew aliases count as installed: declaring `kubectl` is satisfied by
 `kubernetes-cli`, and `az` by `azure-cli`. Only the canonical name appears in
 `brew list`, so the alias is resolved through the `opt/` link Homebrew creates for
 it.
+
+The package that satisfies a declared alias or provide is not an extra, so
+`--prune` keeps it.

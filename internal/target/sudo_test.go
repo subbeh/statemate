@@ -3,8 +3,11 @@ package target
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/subbeh/statemate/internal/source"
+	"github.com/subbeh/statemate/internal/state"
 	"github.com/subbeh/statemate/internal/util"
 )
 
@@ -40,5 +43,125 @@ func TestStatCommandMatchesLstat(t *testing.T) {
 		if got.Mode().Perm() != want.Mode().Perm() || got.Mode().Type() != want.Mode().Type() || got.Size() != want.Size() {
 			t.Errorf("%s: got mode %v size %d, want mode %v size %d", filepath.Base(p), got.Mode(), got.Size(), want.Mode(), want.Size())
 		}
+	}
+}
+
+// fakeSudo puts a sudo on PATH that runs script, with the command in "$@".
+func fakeSudo(t *testing.T, script string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: nothing needs sudo")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\n"+script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// A target in a directory only root can enter is compared through sudo. Without
+// sudo nothing is known about it, so apply must not write it.
+func TestTargetInUnreadableDirectory(t *testing.T) {
+	const refused = "exit 1\n"
+	const granted = `[ "$1" = -n ] && shift
+chmod 700 "$LOCKED"; "$@"; rc=$?; chmod 000 "$LOCKED"; exit $rc
+`
+	for _, tc := range []struct {
+		name, sudo, content string
+		want                ChangeStatus
+	}{
+		{"sudo refused", refused, "by hand\n", StatusSkipped},
+		{"edited", granted, "by hand\n", StatusConflict},
+		{"missing", granted, "", StatusNew},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeSudo(t, tc.sudo)
+			dir := t.TempDir()
+			src, locked := filepath.Join(dir, "src"), filepath.Join(dir, "locked")
+			dst := filepath.Join(locked, "f")
+			t.Setenv("LOCKED", locked)
+			if err := os.Mkdir(locked, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(src, []byte("source\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.content != "" {
+				if err := os.WriteFile(dst, []byte(tc.content), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(locked, 0000); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
+			db, err := state.Open(filepath.Join(dir, "state.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+
+			entry := &source.Entry{SourcePath: src, TargetPath: dst, Mode: 0644}
+			change, err := computeChange(entry, db, &ComputeOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change.Status != tc.want {
+				t.Errorf("status = %v, want %v", change.Status, tc.want)
+			}
+			if tc.want != StatusSkipped {
+				return
+			}
+
+			res, err := NewApplier(db, nil, nil, false, false, false).Apply(&source.Tree{Entries: []*source.Entry{entry}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(res.Unreadable, []string{dst}) || res.Applied != 0 {
+				t.Errorf("unreadable %v, applied %d; want [%s] and 0", res.Unreadable, res.Applied, dst)
+			}
+		})
+	}
+}
+
+// Writing into /root must not open it up to everyone.
+func TestSudoWriteKeepsDirectoryMode(t *testing.T) {
+	// The real sudo can write to the directory whatever its mode.
+	fakeSudo(t, `case "$1" in
+chown) exit 0 ;;
+cp) d=$(dirname "$3"); chmod u+w "$d"; cp "$2" "$3"; rc=$?; chmod u-w "$d"; exit $rc ;;
+esac
+exec "$@"
+`)
+	dir := t.TempDir()
+	src, private := filepath.Join(dir, "src"), filepath.Join(dir, "private")
+	if err := os.WriteFile(src, []byte("source\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(private, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(private, 0700) })
+	db, err := state.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	file := &source.Entry{SourcePath: src, TargetPath: filepath.Join(private, "f"), Mode: 0644}
+	// An owner that does not match is set, which must not touch the mode either.
+	owned := &source.Entry{SourcePath: dir, TargetPath: private, IsDir: true, Attrs: source.Attrs{Owner: "root"}}
+	for name, entries := range map[string][]*source.Entry{"file": {file}, "directory": {owned}} {
+		if _, err := NewApplier(db, nil, nil, false, false, false).Apply(&source.Tree{Entries: entries}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		info, err := os.Stat(private)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0500 {
+			t.Errorf("%s: directory mode = %o, want 500", name, got)
+		}
+		_ = os.Chmod(private, 0500)
 	}
 }

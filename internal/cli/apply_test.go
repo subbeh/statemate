@@ -578,3 +578,69 @@ func TestApply_AfterScriptUsesReloadedVars(t *testing.T) {
 		t.Error("the #after script rendered the variables from before the reload")
 	}
 }
+
+// A target only root can read is compared through sudo before the list is shown,
+// so it is confirmed like any other. When sudo is refused it is left alone, and
+// the apply fails naming it.
+func TestApply_UnreadableTarget(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: every target is readable")
+	}
+	for _, tc := range []struct {
+		name, sudo string
+		noConfirm  bool
+	}{
+		{name: "sudo granted", sudo: `if [ "$1" = -n ]; then [ -e "$MARKS/password" ] || exit 1; shift; else touch "$MARKS/password"; fi
+chmod 700 "$LOCKED"; "$@"; rc=$?; chmod 000 "$LOCKED"; exit $rc
+`},
+		{name: "sudo refused", sudo: "exit 1\n", noConfirm: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHookRepo(t, "sources: [app]\n")
+			locked := filepath.Join(r.home, ".config", "app")
+			target := filepath.Join(locked, "app.conf")
+			writeFile(t, target, "by hand\n", 0644)
+			bin := t.TempDir()
+			writeFile(t, filepath.Join(bin, "sudo"), "#!/bin/sh\n"+tc.sudo, 0755)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("LOCKED", locked)
+			if err := os.Chmod(locked, 0000); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
+
+			noConfirm = tc.noConfirm
+			defer func() { noConfirm = false }()
+			withStdin(t, "n\n")
+			cmd := &cobra.Command{Use: "apply", RunE: runApply}
+			cmd.Flags().String("config", "", "")
+			cmd.Flags().String("profile", "", "")
+			addScopeFlag(cmd)
+			rd, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			origOut := os.Stdout
+			os.Stdout = w
+			err = runApply(cmd, nil)
+			os.Stdout = origOut
+			_ = w.Close()
+			b, _ := io.ReadAll(rd)
+			out := string(b)
+
+			if tc.noConfirm {
+				if err == nil || !strings.Contains(err.Error(), "app.conf") {
+					t.Errorf("want an error naming app.conf, got %v", err)
+				}
+			} else if err != nil || !strings.Contains(out, "! ~/.config/app/app.conf") {
+				t.Errorf("want app.conf listed as a conflict, got error %v and:\n%s", err, out)
+			}
+			if err := os.Chmod(locked, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(target); string(got) != "by hand\n" {
+				t.Errorf("target was overwritten with %q", got)
+			}
+		})
+	}
+}

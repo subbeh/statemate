@@ -104,6 +104,11 @@ mate status --sudo
 mate diff --sudo /etc/sudoers.d/10-wheel
 ```
 
+`mate apply` asks for sudo before it lists the changes when a target cannot be
+read, so an edited one is confirmed as a conflict. If sudo is refused, the target
+is left alone and the apply fails, naming it; `--force` overwrites it unseen.
+`--dry-run` does not ask for sudo and only counts such targets.
+
 ## Reload services after a change
 
 System files usually need a service reloaded. A [hook](hooks.md) runs only when a

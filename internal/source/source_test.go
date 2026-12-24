@@ -909,3 +909,24 @@ func TestTreeSelect(t *testing.T) {
 		t.Errorf("Select kept %v, want %v", got, want)
 	}
 }
+
+// A mode that does not parse must not fall back to the default: the file may
+// hold a secret.
+func TestScannerRejectsInvalidModes(t *testing.T) {
+	for _, cfg := range []string{
+		"generate:\n  - {target: ~/.token, mode: 0o600, content: secret}\n",
+		"perm: 0o600\n",
+	} {
+		dir := filepath.Join(t.TempDir(), "app")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".mate.yaml"), []byte(cfg), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := NewScanner(t.TempDir(), "").Scan([]string{dir})
+		if err == nil || !strings.Contains(err.Error(), `"0o600" is not an octal mode`) {
+			t.Errorf("%s: got error %v", cfg, err)
+		}
+	}
+}

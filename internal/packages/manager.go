@@ -63,7 +63,10 @@ func unqualifiedName(name string) string {
 }
 
 type Package struct {
-	Name        string
+	Name string
+	// InstalledAs is the installed package's own name when Name is an alias of it
+	// or something it provides.
+	InstalledAs string
 	Version     string
 	Description string
 }
