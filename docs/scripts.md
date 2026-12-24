@@ -67,7 +67,8 @@ Editing the script itself does *not* trigger it, unless its `# Onchange:`
 comment says so. Use `mate scripts run <name>` to run one on demand.
 
 Pending changes are computed before any file is written, so an `onchange` script
-sees the same set whether its timing is `before` or `after`.
+sees them whether its timing is `before` or `after`. An `after` script also sees
+the changes that `before` scripts led to.
 
 A run that fails keeps the script due on later applies, even though the changes
 that triggered it have since been written, until it succeeds or you answer `s` to
@@ -132,11 +133,14 @@ the secrets cache.
 | `before` | Before any file is applied (the default) |
 | `after` | After all files are applied |
 
-Configuration is reloaded after `before` scripts, so a script that generates a
-var_file has its output picked up by the files deployed in the same run.
+The config and sources are read again after `before` scripts, so a var_file or a
+source file that a script generates is picked up in the same run. Changes that
+were not in the list you confirmed are listed and asked about once more. Answer
+`n` to leave them for the next apply and go on with the rest.
 
 Missing secrets are fetched *before* the `before` scripts run, so a script cannot
-prepare something the fetch depends on.
+prepare something that fetch depends on. References a script adds are fetched
+after it.
 
 ## Descriptions
 

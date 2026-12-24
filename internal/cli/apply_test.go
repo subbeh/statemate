@@ -646,11 +646,12 @@ func TestApply_ConflictsComeFirst(t *testing.T) {
 }
 
 // A #before script can change a variable, and so turn a file that matched into a
-// conflict. That one is asked about after the script, still before any write.
+// conflict. That one is listed and asked about after the script, still before any
+// write.
 func TestApply_ConflictFromBeforeScript(t *testing.T) {
 	for _, tc := range []struct{ name, input, wantErr, content string }{
-		{"overwrite", "y\no\n", "", "new\n"},
-		{"abort", "y\na\n", "aborted by user", "old\n"},
+		{"overwrite", "y\ny\no\n", "", "new\n"},
+		{"abort", "y\ny\na\n", "aborted by user", "old\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newHookRepo(t, "sources: [app]\nvar_files: [vars.yaml]\nvariables: {token: old}\n")
@@ -673,6 +674,90 @@ func TestApply_ConflictFromBeforeScript(t *testing.T) {
 				t.Errorf("app.conf written = %v", written)
 			}
 		})
+	}
+}
+
+// The sources are read again after #before scripts. What that adds to the changes
+// is asked about once, and does not hold up the changes confirmed before.
+func TestApply_RescansAfterBeforeScripts(t *testing.T) {
+	for _, tc := range []struct {
+		name, input string
+		opts        applyOptions
+		unchecked   string // left out in the [s]elect checklist
+		wantErr     string
+		want        []string // files in HOME afterwards
+	}{
+		{name: "accepted", input: "y\ny\n", want: []string{".added", ".gen", ".kept"}},
+		{name: "declined", input: "y\nn\n", want: []string{".gen", ".kept"}},
+		{name: "unchecked stays out", input: "s\ny\n", unchecked: ".kept", want: []string{".added", ".gen"}},
+		{name: "no answer", input: "y\n", wantErr: "no terminal"},
+		{name: "noconfirm", opts: applyOptions{noConfirm: true}, want: []string{".added", ".gen", ".kept"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHookRepo(t, "sources: [app]\nvar_files: [vars.yaml]\nvariables: {token: old}\n")
+			if err := os.RemoveAll(filepath.Join(r.dir, "app", ".config")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(r.dir, "app", ".kept"), "x\n", 0644)
+			writeFile(t, filepath.Join(r.dir, "app", ".mate.yaml"), "generate:\n  - target: .gen\n    content: '{{ .Vars.token }}'\n", 0644)
+			writeFile(t, filepath.Join(r.dir, ".matescripts", "gen.sh#always#before#noconfirm"),
+				"#!/bin/sh\necho 'token: new' > \"$STATEMATE_DIR/vars.yaml\"\necho x > \"$STATEMATE_DIR/app/.added\"\n", 0755)
+			writeFile(t, filepath.Join(r.dir, ".matescripts", "seen.sh#onchange#after#noconfirm"),
+				"#!/bin/sh\n# Onchange: .added\ntouch \"$MARKS/seen\"\n", 0755)
+			withStdin(t, tc.input)
+			origChecklist := runChecklist
+			defer func() { runChecklist = origChecklist }()
+			runChecklist = func(options []huh.Option[string]) ([]string, error) {
+				var checked []string
+				for _, o := range options {
+					if filepath.Base(o.Value) != tc.unchecked {
+						checked = append(checked, o.Value)
+					}
+				}
+				return checked, nil
+			}
+
+			err := r.applyWith(t, nil, "", tc.opts)
+			if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("error = %v, want %q", err, tc.wantErr)
+			}
+			var got []string
+			for _, f := range []string{".added", ".gen", ".kept"} {
+				if _, err := os.Stat(filepath.Join(r.home, f)); err == nil {
+					got = append(got, f)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("written = %v, want %v", got, tc.want)
+			}
+			if gen, err := os.ReadFile(filepath.Join(r.home, ".gen")); err == nil && string(gen) != "new" {
+				t.Errorf(".gen = %q, want the value the script set", gen)
+			}
+			if want := slices.Contains(tc.want, ".added"); r.ran("seen") != want {
+				t.Errorf("#onchange script for .added ran = %v, want %v", r.ran("seen"), want)
+			}
+		})
+	}
+}
+
+// An orphan whose source a #before script brings back is not an orphan any more.
+func TestApply_CleanKeepsRestoredOrphan(t *testing.T) {
+	r := newHookRepo(t, "sources: [app]\n")
+	src := filepath.Join(r.dir, "app", ".back")
+	writeFile(t, src, "x\n", 0644)
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(r.dir, ".matescripts", "back.sh#always#before"), "#!/bin/sh\necho x > \"$STATEMATE_DIR/app/.back\"\n", 0755)
+
+	if err := r.applyWith(t, nil, "", applyOptions{force: true, clean: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.home, ".back")); err != nil {
+		t.Errorf("the restored file was removed: %v", err)
 	}
 }
 

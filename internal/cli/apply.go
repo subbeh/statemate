@@ -84,6 +84,11 @@ their hooks stay pending, and the next apply goes on from there.
 Missing secrets are fetched before anything is written, and missing packages
 are offered for install after the files are written.
 
+#before scripts may change variables or source files, so the sources are read
+again after them. Changes that were not listed before are then listed, with the
+same question: [n]o leaves them for the next apply and goes on with the rest.
+--clean removes only the orphans listed at the start.
+
 A target changed outside mate is a conflict, and is confirmed on its own:
 [o]verwrite, [i]mport into the source, [s]kip, [d]iff, or [a]bort. These
 questions come before any script runs or file is written, so [a]bort changes
@@ -207,9 +212,9 @@ func fetchMissingSecrets(cfg *config.Config, mgr *secrets.Manager, enc *encrypt.
 // confirmApply asks whether to apply the listed changes. [d]iff pages their
 // diff and asks again; Enter applies, any other key cancels. [s]elect applies
 // too, and returns whether each listed target was checked.
-func confirmApply(changes []*target.Change, orphans []string, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) (bool, map[string]bool, error) {
+func confirmApply(question string, changes []*target.Change, orphans []string, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) (bool, map[string]bool, error) {
 	for {
-		fmt.Print("\nApply these changes? [Y/n/d/s] ")
+		fmt.Printf("\n%s [Y/n/d/s] ", question)
 		key, err := util.ReadKey()
 		if err != nil {
 			fmt.Println()

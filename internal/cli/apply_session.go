@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -42,6 +43,8 @@ type applySession struct {
 	db      *state.DB
 	pending *target.ComputeResult
 	orphans []string
+	// listed holds each target listed as a change, and whether to apply it.
+	listed map[string]bool
 	// allSources are the profile's sources, sources those inside the scope.
 	allSources, sources []string
 	hookSet             hooks.Set
@@ -107,12 +110,33 @@ func (s *applySession) run() error {
 	return err
 }
 
-// prepare works out what there is to do. It changes nothing, apart from fetching
-// missing secrets into their cache.
+// prepare works out what there is to do.
 func (s *applySession) prepare() error {
 	env := s.env
 	s.allSources = env.SourcePaths
 	s.sources = s.scope.FilterSourcePaths(s.allSources)
+
+	var err error
+	if s.pending, s.orphans, err = s.scan(); err != nil {
+		return err
+	}
+	s.listed = make(map[string]bool)
+	for _, c := range s.pending.Changes {
+		s.listed[c.Entry.TargetPath] = true
+	}
+
+	s.applier = target.NewApplier(s.db, env.TmplCtx, env.Enc, s.dryRun, s.force, s.list)
+	s.applier.DiffTool = env.Config.DiffTool
+	s.applier.OnWritten = func(e *source.Entry) error {
+		return s.noteChange(hookChanges([]*source.Entry{e}, s.allSources)[0])
+	}
+	return nil
+}
+
+// scan reads the sources and returns the changes and orphans in scope. It changes
+// nothing, apart from fetching missing secrets into their cache.
+func (s *applySession) scan() (*target.ComputeResult, []string, error) {
+	env := s.env
 
 	// Fetch missing secrets before scanning: a source's .mate.yaml is rendered
 	// during the scan, and one that generates files from secrets fails to
@@ -124,28 +148,34 @@ func (s *applySession) prepare() error {
 	// need them.
 	if env.Secrets != nil && s.scope.Path == "" {
 		if err := fetchMissingSecrets(env.Config, env.Secrets, env.Enc, env.Profile, s.sources, s.dryRun, s.list); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 
 	var err error
-	if s.plan, err = env.Plan(); err != nil {
-		return err
+	if s.plan == nil {
+		s.plan, err = env.Plan()
+	} else {
+		err = s.plan.Rescan()
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	if s.plan.Tree.HasConflicts() {
 		printConflicts(s.plan.Tree, color.RedString("Error:"))
-		return fmt.Errorf("resolve conflicts before applying")
+		return nil, nil, fmt.Errorf("resolve conflicts before applying")
 	}
 
 	// Orphans come from the full tree: once narrowed, every file outside the
 	// scope would look orphaned.
+	var orphans []string
 	if s.clean {
-		if s.orphans, err = s.plan.Orphans(); err != nil {
-			return err
+		if orphans, err = s.plan.Orphans(); err != nil {
+			return nil, nil, err
 		}
 	}
 	if err := s.plan.Narrow(s.scope); err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	// Collect hooks before running scripts or writing files, so a broken hook
@@ -155,38 +185,34 @@ func (s *applySession) prepare() error {
 	// them trigger. Of the scripts, only those the scope allows run by themselves.
 	hookSet, discovered, err := collectHooks(env.Config, s.allSources, env.Scanner)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	s.hookSet = hookSet
 	s.scripts = scopedScripts(discovered, s.scope).Automatic().ByProfile(env.Chain)
 
 	if s.db, err = s.plan.DB(); err != nil {
-		return err
+		return nil, nil, err
 	}
-	if s.orphans, err = scopedOrphans(s.orphans, s.scope, s.db, s.allSources, env.Config.SourceDir()); err != nil {
-		return err
+	if orphans, err = scopedOrphans(orphans, s.scope, s.db, s.allSources, env.Config.SourceDir()); err != nil {
+		return nil, nil, err
 	}
 
-	// Compute pending changes before applying anything, so #onchange scripts see
-	// the same set whether they run #before or #after -- once apply has written
-	// the files there are no pending changes left to detect.
-	if s.pending, err = s.plan.Changes(false); err != nil {
-		return err
+	changes, err := s.plan.Changes(false)
+	if err != nil {
+		return nil, nil, err
 	}
 	// Ask for sudo now, so targets only root can read are listed and confirmed too.
-	if !s.dryRun && len(s.pending.Skipped) > 0 {
-		if s.pending, err = s.plan.Changes(true); err != nil {
-			return err
+	// Not again for the ones it was refused for.
+	unasked := func(path string) bool { return s.pending == nil || !slices.Contains(s.pending.Skipped, path) }
+	if !s.dryRun && slices.ContainsFunc(changes.Skipped, unasked) {
+		if changes, err = s.plan.Changes(true); err != nil {
+			return nil, nil, err
 		}
 	}
-
-	s.applier = target.NewApplier(s.db, env.TmplCtx, env.Enc, s.dryRun, s.force, s.list)
-	s.applier.DiffTool = env.Config.DiffTool
-	s.applier.OnWritten = func(e *source.Entry) error {
-		return s.noteChange(hookChanges([]*source.Entry{e}, s.allSources)[0])
-	}
-	return nil
+	return changes, orphans, nil
 }
+
+func (s *applySession) asks() bool { return !s.noConfirm && !s.autoConfirm() }
 
 // confirm asks whether to apply the listed changes, and what to do with each
 // conflict among them. Declining is not an error.
@@ -194,28 +220,47 @@ func (s *applySession) confirm() (bool, error) {
 	if s.dryRun {
 		return true, nil
 	}
-	if !s.noConfirm && !s.autoConfirm() && (len(s.pending.Changes) > 0 || len(s.orphans) > 0) {
-		printChanges(s.pending.Changes)
-		for _, o := range s.orphans {
-			fmt.Printf("%s %s\n", color.RedString("-"), util.ShortenPath(o))
-		}
-		ok, selection, err := confirmApply(s.pending.Changes, s.orphans, s.env.TmplCtx, s.env.Enc, s.env.Config.DiffTool)
+	if s.asks() && (len(s.pending.Changes) > 0 || len(s.orphans) > 0) {
+		ok, err := s.ask("Apply these changes?", s.pending.Changes, s.orphans)
 		if errors.Is(err, util.ErrInterrupted) {
 			return false, nil
 		}
-		if err != nil {
-			return false, fmt.Errorf("no terminal to confirm on; use --noconfirm to apply without asking")
+		if err != nil || !ok {
+			return false, err
 		}
-		if !ok {
-			return false, nil
-		}
-		if selection != nil {
-			s.plan.Tree = s.plan.Tree.Select(selection)
-			s.pending.Changes = slices.DeleteFunc(s.pending.Changes, func(c *target.Change) bool { return !selection[c.Entry.TargetPath] })
-			s.orphans = slices.DeleteFunc(s.orphans, func(o string) bool { return !selection[o] })
-		}
+		s.plan.Tree = s.plan.Tree.Select(s.listed)
+		s.pending.Changes = slices.DeleteFunc(s.pending.Changes, s.leftOut)
+		s.orphans = slices.DeleteFunc(s.orphans, func(o string) bool { return !s.listed[o] })
 	}
 	return true, s.applier.AskConflicts(s.pending.Changes)
+}
+
+// ask lists changes and asks whether to apply them, and notes the answer for each.
+func (s *applySession) ask(question string, changes []*target.Change, orphans []string) (bool, error) {
+	printChanges(changes)
+	for _, o := range orphans {
+		fmt.Printf("%s %s\n", color.RedString("-"), util.ShortenPath(o))
+	}
+	ok, selection, err := confirmApply(question, changes, orphans, s.env.TmplCtx, s.env.Enc, s.env.Config.DiffTool)
+	if errors.Is(err, util.ErrInterrupted) {
+		return false, err
+	}
+	if err != nil {
+		return false, fmt.Errorf("no terminal to confirm on; use --noconfirm to apply without asking")
+	}
+	for _, c := range changes {
+		s.listed[c.Entry.TargetPath] = ok
+	}
+	for _, o := range orphans {
+		s.listed[o] = ok
+	}
+	maps.Copy(s.listed, selection)
+	return ok, nil
+}
+
+func (s *applySession) leftOut(c *target.Change) bool {
+	apply, listed := s.listed[c.Entry.TargetPath]
+	return listed && !apply
 }
 
 func (s *applySession) runBeforeScripts() error {
@@ -227,16 +272,40 @@ func (s *applySession) runBeforeScripts() error {
 	if err != nil || !ran || s.dryRun {
 		return err
 	}
-	// Reload config and template context, as scripts may generate var_files.
+	return s.rescan()
+}
+
+// rescan reads the config and sources again, since #before scripts may have
+// changed them, and asks about the changes that were not listed before.
+func (s *applySession) rescan() error {
 	if err := s.env.Reload(); err != nil {
 		return err
 	}
-	// New variables can turn a file that was up to date into a conflict.
-	changes, err := s.plan.Changes(false)
+	found, orphans, err := s.scan()
 	if err != nil {
 		return err
 	}
-	return s.applier.AskConflicts(changes.Changes)
+	// An orphan that a script restored is deployed again. A new one was not
+	// confirmed, and waits for the next run.
+	s.orphans = slices.DeleteFunc(s.orphans, func(o string) bool { return !slices.Contains(orphans, o) })
+
+	extra := slices.DeleteFunc(slices.Clone(found.Changes), func(c *target.Change) bool {
+		_, listed := s.listed[c.Entry.TargetPath]
+		return listed
+	})
+	if len(extra) > 0 && s.asks() {
+		fmt.Println("\nThe #before scripts led to more changes:")
+		if _, err := s.ask("Apply these too?", extra, nil); err != nil {
+			return err
+		}
+	}
+	s.plan.Tree = s.plan.Tree.Select(s.listed)
+	// Kept with the first list, which #onchange scripts wait for even when a
+	// #before script settled a change itself.
+	s.pending.Changes = append(s.pending.Changes, slices.DeleteFunc(extra, s.leftOut)...)
+	s.executor.WithChangedSources(changedSources(s.pending.Changes))
+
+	return s.applier.AskConflicts(slices.DeleteFunc(found.Changes, s.leftOut))
 }
 
 func (s *applySession) runAfterScripts() error {

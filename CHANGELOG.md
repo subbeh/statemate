@@ -8,12 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `mate apply` reads the sources again after `#before` scripts. A source file that a script adds is applied in the same run, and `generate:` files and hooks get the variables a script changed. Changes that were not in the list you confirmed are listed and asked about once: `n` leaves them for the next apply and goes on with the rest. A template that such a variable changed used to be written without being listed
 - `mate apply` asks about every conflict right after you confirm the changes, before any script runs or file is written, so `[a]bort` leaves everything as it was. It asked while writing, with earlier files already in place
 - Without a terminal to ask on, `mate apply` leaves conflicts alone, applies the rest and fails at the end, naming them. It stopped at the first one, with some files written
 - `mate apply --dry-run` lists conflicts with `!` and counts them, instead of asking what to do with each
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- `mate apply --clean` no longer removes the target of a file that a `#before` script put back in the source
 - When a write, package install or script fails, `mate apply` no longer forgets the hooks of the files it had already written: they stay pending for the next apply. It also still prints the summary, and names the files it left alone
 - The conflict prompt no longer offers `[i]mport` for a `generate:` entry, where it always failed
 - `mate delete` and `mate rename` change the source last. When a target could not be changed, for example because sudo was refused, the source was already deleted or renamed; now it is untouched and the command can be run again
