@@ -135,9 +135,9 @@ difference with [`cmd`](templates.md#statemates-own), which runs on every render
   reference.
 - The command can use the terminal, so a password manager can ask to be unlocked.
   statemate does not log in to it or unlock it.
-- A command fails when it exits non-zero. A pipeline exits with the status of its
-  last command, so `pass show github | head -n1` caches an empty value when `pass`
-  fails. Take the output apart in the template instead:
+- A command fails when it exits non-zero or prints nothing. A pipeline exits with
+  the status of its last command, which can hide that an earlier one failed. Take
+  the output apart in the template instead:
 
 ```gotemplate
 {{ secret "pass show github" | splitList "\n" | first }}

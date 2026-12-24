@@ -283,10 +283,19 @@ echo "value of $2"
 		t.Errorf("status or apply ran a cached command: %q", got)
 	}
 
-	writeFile(t, tmpl, `{{ secret "pm fail x" }}{{ secret "pm read new" }}`, 0644)
+	// A command that worked before and now prints nothing keeps its cached value.
+	writeFile(t, tmpl, `{{ secret "pm fail x" }}{{ secret "pm read new" }}{{ secret "pm read home" }}`, 0644)
+	writeFile(t, filepath.Join(os.Getenv("PATH"), "pm"), "#!/bin/sh\n[ \"$2\" = home ] || echo \"value of $2\"\n[ \"$1\" = read ]\n", 0755)
 	_, err = execute(t, "secrets", "update")
-	wantError(t, err, []string{"command:pm fail x: exit status 1"}, "value of", "pm read new")
-	if out, _ := execute(t, "secrets", "status"); !strings.Contains(out, "  pm fail x\n") || strings.Contains(out, "pm read new") {
-		t.Errorf("secrets status = %q, want only the failed command", out)
+	wantError(t, err, []string{"command:pm fail x: exit status 1", "command:pm read home: printed nothing"}, "value of", "pm read new")
+	if out, _ := execute(t, "secrets", "status"); !strings.Contains(out, "  pm fail x\n") || strings.Contains(out, "pm read") {
+		t.Errorf("secrets status = %q, want only the command that never worked", out)
+	}
+	writeFile(t, tmpl, `{{ secret "pm read home" }}`, 0644)
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(r.home, "t")); got != "value of home" {
+		t.Errorf("applied file = %q, want the value cached before", got)
 	}
 }

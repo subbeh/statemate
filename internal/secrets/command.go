@@ -27,11 +27,16 @@ func (CommandProvider) Fetch(items []FetchItem) (map[string]string, error) {
 		// On the terminal, so a password manager can ask to be unlocked.
 		cmd.Stdin, cmd.Stderr = os.Stdin, os.Stderr
 		out, err := cmd.Output()
+		value := strings.TrimSuffix(string(out), "\n")
+		// A pipeline exits 0 when its first command fails, as with a locked store.
+		if err == nil && value == "" {
+			err = errors.New("printed nothing")
+		}
 		if err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", item.Key, err))
 			continue
 		}
-		results[item.Key.String()] = strings.TrimSuffix(string(out), "\n")
+		results[item.Key.String()] = value
 	}
 	return results, errors.Join(failed...)
 }
