@@ -82,6 +82,7 @@ var (
 func init() {
 	rootCmd.AddCommand(packagesCmd)
 	packagesCmd.AddCommand(packagesListCmd)
+	supportJSON(packagesListCmd)
 	packagesCmd.AddCommand(packagesApplyCmd)
 
 	packagesListCmd.Flags().BoolVar(&packagesShowAll, "all", false, "also show extra packages not in config")
@@ -103,6 +104,10 @@ func runPackagesList(cmd *cobra.Command, args []string) error {
 		packages.WithDirConfigRenderer(plan.DirConfigRenderer(env.TmplCtx)))
 	if err != nil {
 		return fmt.Errorf("computing sync: %w", err)
+	}
+
+	if wantsJSON(cmd) {
+		return printJSON(packagesPayload(results))
 	}
 
 	if len(results) == 0 {
@@ -185,6 +190,27 @@ func runPackagesList(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+func packagesPayload(results []packages.SyncResult) []managerJSON {
+	payload := []managerJSON{}
+	for _, r := range results {
+		m := managerJSON{Manager: r.Manager, Packages: []packageJSON{}}
+		if r.Err != nil {
+			m.Error = r.Err.Error()
+		}
+		for _, s := range r.Statuses {
+			m.Packages = append(m.Packages, packageJSON{
+				Name:               s.Name,
+				Status:             s.Status.String(),
+				Sources:            orEmpty(s.Sources),
+				Description:        s.Description,
+				DescriptionUnknown: s.DescriptionUnknown,
+			})
+		}
+		payload = append(payload, m)
+	}
+	return payload
 }
 
 func runPackagesApply(cmd *cobra.Command, args []string) error {
@@ -321,13 +347,17 @@ func packagesTitle(manager string, names []string) string {
 	return manager + " " + noun + " " + strings.Join(names, ", ")
 }
 
+func uncheckedMessage(r packages.SyncResult) string {
+	return fmt.Sprintf("skipping %s packages: %v", r.Manager, r.Err)
+}
+
 // warnUnchecked names the managers that could not tell what is installed, and
 // returns an error for a caller that must not go on without them.
 func warnUnchecked(results []packages.SyncResult) error {
 	var names []string
 	for _, r := range results {
 		if r.Err != nil {
-			fmt.Fprintf(os.Stderr, "%s skipping %s packages: %v\n", color.YellowString("Warning:"), r.Manager, r.Err)
+			fmt.Fprintf(os.Stderr, "%s %s\n", color.YellowString("Warning:"), uncheckedMessage(r))
 			names = append(names, r.Manager)
 		}
 	}

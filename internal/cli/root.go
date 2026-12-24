@@ -44,6 +44,9 @@ Use "mate [command] --help" for more information about a command.`,
 		if noColor, _ := cmd.Flags().GetBool("no-color"); noColor {
 			color.NoColor = true
 		}
+		if err := checkJSON(cmd); err != nil {
+			return err
+		}
 		return openLog(cmd)
 	},
 }
@@ -62,7 +65,24 @@ func SetVersion(v string) {
 }
 
 func Execute() error {
+	// A command that only groups others prints its help without running
+	// PersistentPreRunE, so --json is rejected here.
+	var groupErr error
+	help := rootCmd.HelpFunc()
+	rootCmd.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		if asked, _ := cmd.Flags().GetBool("help"); !asked && !cmd.Runnable() {
+			if groupErr = checkJSON(cmd); groupErr != nil {
+				return
+			}
+		}
+		help(cmd, args)
+	})
+	defer rootCmd.SetHelpFunc(help)
+
 	cmd, err := rootCmd.ExecuteC()
+	if groupErr != nil {
+		err, cmd.SilenceErrors = groupErr, true
+	}
 	if err != nil && cmd.SilenceErrors {
 		slog.Error("failed", "err", err)
 		cmd.PrintErrln(color.RedString("Error:"), errorMessage(err))
@@ -98,6 +118,7 @@ func init() {
 	rootCmd.PersistentFlags().StringP("profile", "p", "", "override auto-detected profile")
 	rootCmd.PersistentFlags().CountP("verbose", "v", "print log records to stderr: -v for info (what changed), -vv for debug")
 	rootCmd.PersistentFlags().Bool("no-color", false, "disable colored output (also off when stdout is not a terminal or NO_COLOR is set)")
+	rootCmd.PersistentFlags().Bool("json", false, "print JSON instead of text (status, managed, packages list, scripts list and profile only)")
 	rootCmd.PersistentFlags().String("log-file", "", "append a log of what mate changes to this file, and at debug what it decides and runs (also STATEMATE_LOG_FILE, or log_file in the config)")
 	rootCmd.PersistentFlags().String("log-level", "", "log level: debug, info, warn or error (default info; also STATEMATE_LOG_LEVEL, or log_level in the config)")
 	rootCmd.AddCommand(versionCmd)

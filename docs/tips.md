@@ -259,6 +259,30 @@ else
 fi
 ```
 
+## Read `mate` from a script
+
+`mate status`, `mate managed`, `mate packages list`, `mate scripts list` and
+`mate profile` print JSON with `--json`, so a script need not parse the tables:
+
+```bash
+mate status --json | jq '.changes | length'            # number of pending changes
+mate managed ~/.ssh/config --json | jq -r '.[].source' # its source file
+mate profile --json | jq -r .profile
+```
+
+Paths are absolute, and every key is always there: an empty list is `[]`, and a
+value that is not set is `""`. The source of a file from `generate:` is its
+source directory.
+
+What the text output warns about on stderr is part of the JSON: `mate status`
+has `conflicts`, `orphans`, `skipped` (files that need `--sudo` to check) and
+`warnings`, and `mate packages list` has an `error` for each package manager.
+When a command fails it prints nothing on stdout, and the exit code is the same
+as without `--json`.
+
+Any other command fails with `--json is not supported by '<command>'`. The keys
+may still change between releases.
+
 ## One palette, every tool
 
 Variables can be nested, and an [`include`](configuration.md#include) file can hold

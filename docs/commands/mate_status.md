@@ -23,7 +23,7 @@ same way. Packages, scripts and secrets are always reported in full.
 
 --short prints one compact line for status bars, and nothing when there is
 nothing to do. It covers files, orphans, scripts and secrets, not packages or
-hooks.
+hooks. It cannot be combined with --json.
 
 ```
 mate status [path] [flags]
@@ -42,6 +42,7 @@ mate status [path] [flags]
 
 ```
   -c, --config string      config file (default: mate.yaml in $STATEMATE_DIR if set, else in the local config's source_dir, else in the current directory)
+      --json               print JSON instead of text (status, managed, packages list, scripts list and profile only)
       --log-file string    append a log of what mate changes to this file, and at debug what it decides and runs (also STATEMATE_LOG_FILE, or log_file in the config)
       --log-level string   log level: debug, info, warn or error (default info; also STATEMATE_LOG_LEVEL, or log_level in the config)
       --no-color           disable colored output (also off when stdout is not a terminal or NO_COLOR is set)
