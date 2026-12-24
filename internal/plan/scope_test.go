@@ -1,68 +1,102 @@
 package plan
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
-
-	"github.com/subbeh/statemate/internal/source"
 )
 
-func entry(sourceName, rel string) *source.Entry {
-	return &source.Entry{
-		SourcePath: filepath.Join("/repo", sourceName, rel),
-		SourceDir:  filepath.Join("/repo", sourceName),
-		TargetPath: filepath.Join("/home/u", rel),
-		RelPath:    rel,
+// The scope decides which files a run writes or removes, so a path has to mean
+// what it means to any other command, and a name is never searched for.
+func TestNarrow(t *testing.T) {
+	home := newRepo(t, map[string]string{
+		"mate.yaml":                     "sources: [app, nvim]\n",
+		"app/.config/app/app.conf#tmpl": "x\n",
+		"app/.config/app/old.conf":      "x\n",
+		"app/.config/app/sub/deep.conf": "x\n",
+		"nvim/.config/nvim/init.lua":    "x\n",
+		"nvim/app.conf":                 "x\n",
+	})
+	repo := os.Getenv("STATEMATE_DIR")
+	apply(t, newPlan(t))
+	if err := os.Remove(filepath.Join(repo, "app/.config/app/old.conf")); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestScope_SourceMatchesOnlyThatSource(t *testing.T) {
-	nvim := entry("nvim", ".config/init.lua")
-	zsh := entry("zsh", ".config/zshrc")
-
-	s := Scope{Source: "nvim"}
-	if !s.Matches(nvim, "/repo") {
-		t.Error("expected nvim entry to match --source nvim")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Join(home, ".config"), link); err != nil {
+		t.Fatal(err)
 	}
-	if s.Matches(zsh, "/repo") {
-		t.Error("zsh entry must not match --source nvim")
-	}
-}
 
-// A bare source name given positionally must not match, so it can be reported
-// with a --source suggestion rather than quietly applying files while skipping
-// the source's scripts and packages.
-func TestScope_PathDoesNotMatchBareSourceName(t *testing.T) {
-	nvim := entry("nvim", ".config/init.lua")
-
-	if (Scope{Path: "nvim"}).Matches(nvim, "/repo") {
-		t.Error("a bare source name must not match as a path filter")
-	}
-}
-
-func TestScope_PathMatchesRealPaths(t *testing.T) {
-	e := entry("nvim", ".config/init.lua")
-
-	for _, p := range []string{
-		".config/init.lua",      // relative path within the source
-		"init.lua",              // basename
-		e.TargetPath,            // absolute target
-		e.SourcePath,            // absolute source
-		"nvim/.config/init.lua", // source-qualified relative path
+	app := []string{".config/app/app.conf", ".config/app/sub/deep.conf", "orphan .config/app/old.conf"}
+	nvim := []string{".config/nvim/init.lua", "app.conf"}
+	for _, tc := range []struct {
+		arg, source, cwd string
+		want             []string
+		wantErr          []string
+	}{
+		{arg: "~/.config/app", cwd: repo, want: app},
+		{arg: ".config/app/", cwd: home, want: app},
+		{arg: filepath.Join(link, "app"), cwd: repo, want: app},
+		{arg: link, cwd: repo, want: append(slices.Clone(app[:2]), ".config/nvim/init.lua", app[2])},
+		{arg: "app.conf", cwd: filepath.Join(home, ".config/app"), want: app[:1]},
+		{arg: "../app/app.conf", cwd: filepath.Join(home, ".config/app"), want: app[:1]},
+		{arg: "~/.config/app/old.conf", cwd: repo, want: app[2:]},
+		// A source file, with and without its attributes.
+		{arg: "./app.conf", cwd: filepath.Join(repo, "app/.config/app"), want: app[:1]},
+		{arg: "app/.config/app/app.conf#tmpl", cwd: repo, want: app[:1]},
+		// Not in the current directory, so tried against the source directory.
+		{arg: "nvim/.config", cwd: home, want: nvim[:1]},
+		{arg: filepath.Join(repo, "nvim"), cwd: home, want: nvim},
+		{arg: "./nvim", cwd: repo, want: nvim},
+		{arg: ".", cwd: filepath.Join(repo, "nvim"), want: nvim},
+		// A bare source name is what --source is for, unless it is something here.
+		{arg: "nvim", cwd: repo, wantErr: []string{"--source nvim"}},
+		{arg: "nvim", cwd: home, wantErr: []string{"--source nvim"}},
+		{arg: "nvim", cwd: filepath.Join(home, ".config"), want: nvim[:1]},
+		{arg: "app.conf", cwd: repo, wantErr: []string{"no files match", "~/.config/app/app.conf", "~/app.conf"}},
+		{arg: "app/sub", cwd: repo, wantErr: []string{"no files match", "~/.config/app/sub"}},
+		{arg: "~/.bashrc", cwd: repo, wantErr: []string{"no files match"}},
+		{arg: "~/.config/ap", cwd: repo, wantErr: []string{"no files match"}},
+		{source: "app", cwd: repo, want: app},
+		{source: "nope", cwd: repo, wantErr: []string{"has no files"}},
 	} {
-		if !(Scope{Path: p}).Matches(e, "/repo") {
-			t.Errorf("expected path %q to match", p)
+		t.Chdir(tc.cwd)
+		p := newPlan(t)
+		err := p.Narrow(Scope{Path: tc.arg, Source: tc.source}, true)
+		if len(tc.wantErr) > 0 {
+			for _, want := range tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("%q in %s: error = %v, want %q", tc.arg+tc.source, tc.cwd, err, want)
+				}
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q in %s: %v", tc.arg+tc.source, tc.cwd, err)
+			continue
+		}
+		var got []string
+		for _, e := range p.Tree.Files() {
+			got = append(got, strings.TrimPrefix(e.TargetPath, home+"/"))
+		}
+		slices.Sort(got)
+		orphans, err := p.Orphans()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range orphans {
+			got = append(got, "orphan "+strings.TrimPrefix(o, home+"/"))
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q in %s = %v, want %v", tc.arg+tc.source, tc.cwd, got, tc.want)
 		}
 	}
-}
 
-func TestScope_ZeroMatchesEverything(t *testing.T) {
-	var s Scope
-	if !s.IsZero() {
-		t.Error("expected zero scope")
-	}
-	if !s.Matches(entry("nvim", "a"), "/repo") || !s.Matches(entry("zsh", "b"), "/repo") {
-		t.Error("a zero scope must match every entry")
+	// Without orphans in the run, a path that only holds one matches nothing.
+	if err := newPlan(t).Narrow(Scope{Path: "~/.config/app/old.conf"}, false); err == nil {
+		t.Error("an orphan should not match when the run leaves orphans alone")
 	}
 }
 
@@ -96,40 +130,4 @@ func TestScope_FilterSourcePaths(t *testing.T) {
 			t.Errorf("expected no paths for an unknown source, got %v", got)
 		}
 	})
-}
-
-// A path given relative to the current directory scopes to that file, or to the
-// files under that directory, which is what completing one offers.
-func TestMatchesPathRelativeToCurrentDirectory(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(home)
-	e := &source.Entry{
-		SourcePath: "/repo/app/.config/app/app.conf#tmpl",
-		SourceDir:  "/repo/app",
-		Name:       "app.conf",
-		RelPath:    ".config/app/app.conf",
-		TargetPath: filepath.Join(home, ".config", "app", "app.conf"),
-	}
-	for pattern, want := range map[string]bool{
-		".config/app": true,
-		".config":     true,
-		".config/ap":  false,
-		"elsewhere":   false,
-
-		"./.config/app/app.conf": true,
-		"./.config":              true,
-		"./app.conf":             false, // a bare app.conf matches in any directory
-	} {
-		if got := matchesPath(e, pattern, "/repo"); got != want {
-			t.Errorf("matchesPath(%q) = %v, want %v", pattern, got, want)
-		}
-	}
-
-	e.SourcePath = filepath.Join(home, "app.conf#tmpl")
-	if !matchesPath(e, "./app.conf", home) {
-		t.Error("./app.conf should match the source file app.conf#tmpl beside it")
-	}
 }

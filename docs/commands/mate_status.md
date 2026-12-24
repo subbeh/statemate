@@ -17,9 +17,9 @@ they arrive with those files.
 Markers: '+' new, '~' modified, '!' conflict, '&lt;' will be imported into the
 source (an '#import' file whose target changed).
 
-The positional argument filters by file or path; use --source to limit the
-file report to a single source. Packages, scripts and secrets are always
-reported in full.
+A path limits the file report to that file, or to the files under that
+directory; use --source to limit it to a single source. Orphans are limited the
+same way. Packages, scripts and secrets are always reported in full.
 
 --short prints one compact line for status bars, and nothing when there is
 nothing to do. It covers files, orphans, scripts and secrets, not packages or

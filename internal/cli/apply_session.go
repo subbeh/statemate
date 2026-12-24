@@ -120,6 +120,9 @@ func (s *applySession) prepare() error {
 	if s.pending, s.orphans, err = s.scan(); err != nil {
 		return err
 	}
+	if name := s.plan.WholeSource; name != "" {
+		fmt.Fprintf(os.Stderr, "Applying the files of %s only; --source %s also runs its scripts and packages\n", name, name)
+	}
 	s.listed = make(map[string]bool)
 	for _, c := range s.pending.Changes {
 		s.listed[c.Entry.TargetPath] = true
@@ -166,15 +169,7 @@ func (s *applySession) scan() (*target.ComputeResult, []string, error) {
 		return nil, nil, fmt.Errorf("resolve conflicts before applying")
 	}
 
-	// Orphans come from the full tree: once narrowed, every file outside the
-	// scope would look orphaned.
-	var orphans []string
-	if s.clean {
-		if orphans, err = s.plan.Orphans(); err != nil {
-			return nil, nil, err
-		}
-	}
-	if err := s.plan.Narrow(s.scope); err != nil {
+	if err := s.plan.Narrow(s.scope, s.clean); err != nil {
 		return nil, nil, err
 	}
 
@@ -193,8 +188,11 @@ func (s *applySession) scan() (*target.ComputeResult, []string, error) {
 	if s.db, err = s.plan.DB(); err != nil {
 		return nil, nil, err
 	}
-	if orphans, err = scopedOrphans(orphans, s.scope, s.db, s.allSources, env.Config.SourceDir()); err != nil {
-		return nil, nil, err
+	var orphans []string
+	if s.clean {
+		if orphans, err = s.plan.Orphans(); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	changes, err := s.plan.Changes(false)

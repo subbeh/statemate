@@ -5,9 +5,11 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/encrypt"
+	"github.com/subbeh/statemate/internal/hooks"
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/secrets"
 	"github.com/subbeh/statemate/internal/source"
@@ -159,10 +161,17 @@ func OpenState(cfg *config.Config) (*state.DB, error) {
 // Plan is what the sources say should be on disk for an Env: the profile's
 // entries and their conflicts, and on request the changes and orphans.
 type Plan struct {
+	// Tree holds the entries in the scope.
 	Tree *source.Tree
+	// WholeSource names the source when the scope is a path to its directory.
+	WholeSource string
 
-	env *Env
-	db  *state.DB
+	// full is Tree before Narrow, and covers tells what Narrow left in, nil for
+	// everything.
+	full   *source.Tree
+	covers func(*source.Entry) bool
+	env    *Env
+	db     *state.DB
 }
 
 // Plan scans the profile's sources. Close releases the state database once
@@ -175,7 +184,7 @@ func (e *Env) Plan() (*Plan, error) {
 	if e.Profile != "" {
 		tree = tree.FilterByProfile(e.Chain)
 	}
-	return &Plan{Tree: tree, env: e}, nil
+	return &Plan{Tree: tree, full: tree, env: e}, nil
 }
 
 // Rescan reads the sources again, dropping what the plan was narrowed to.
@@ -184,7 +193,7 @@ func (p *Plan) Rescan() error {
 	if err != nil {
 		return err
 	}
-	p.Tree = fresh.Tree
+	p.Tree, p.full, p.covers = fresh.Tree, fresh.Tree, nil
 	return nil
 }
 
@@ -229,9 +238,43 @@ func (p *Plan) Changes(sudo bool) (*target.ComputeResult, error) {
 	return res, nil
 }
 
-// Orphans are targets an earlier apply recorded that no entry deploys any
-// more, and that still exist on disk.
+// Orphans are targets in the scope that an earlier apply recorded and no entry
+// deploys any more, and that still exist on disk.
 func (p *Plan) Orphans() ([]string, error) {
+	entries, err := p.orphanEntries()
+	if err != nil {
+		return nil, err
+	}
+	var orphans []string
+	for _, e := range entries {
+		if p.Covers(e) {
+			orphans = append(orphans, e.TargetPath)
+		}
+	}
+	return orphans, nil
+}
+
+// OrphansAt are the orphans at or under a path argument.
+func (p *Plan) OrphansAt(arg string) ([]string, error) {
+	entries, err := p.orphanEntries()
+	if err != nil {
+		return nil, err
+	}
+	root, err := p.root(arg, entries)
+	if err != nil {
+		return nil, fmt.Errorf("not an orphan: %s", arg)
+	}
+	var orphans []string
+	for _, e := range entries {
+		if isAt(e, root) {
+			orphans = append(orphans, e.TargetPath)
+		}
+	}
+	return orphans, nil
+}
+
+// orphanEntries are all orphans, as the entries they were recorded for.
+func (p *Plan) orphanEntries() ([]*source.Entry, error) {
 	db, err := p.DB()
 	if err != nil {
 		return nil, err
@@ -242,16 +285,19 @@ func (p *Plan) Orphans() ([]string, error) {
 	}
 
 	current := make(map[string]bool)
-	for _, e := range p.Tree.Files() {
+	for _, e := range p.full.Files() {
 		current[e.TargetPath] = true
 	}
 
-	var orphans []string
+	var orphans []*source.Entry
 	for _, m := range managed {
-		if !current[m.TargetPath] {
-			if target.Exists(m.TargetPath) {
-				orphans = append(orphans, m.TargetPath)
-			}
+		if !current[m.TargetPath] && target.Exists(m.TargetPath) {
+			orphans = append(orphans, &source.Entry{
+				TargetPath: m.TargetPath,
+				SourcePath: m.SourcePath,
+				SourceDir:  hooks.OwningSource(m.SourcePath, p.env.SourcePaths),
+				Name:       filepath.Base(m.TargetPath),
+			})
 		}
 	}
 	return orphans, nil

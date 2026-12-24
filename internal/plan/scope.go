@@ -1,18 +1,20 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/source"
+	"github.com/subbeh/statemate/internal/util"
 )
 
 // Scope narrows a command to a single file/path or a single source.
 //
-// The positional argument is always a file/path filter and --source is the only
+// The positional argument is always a path and --source is the only
 // way to select a source, because the two mean different amounts of work: a file
 // scope touches files only, while a source scope also runs that source's scripts
 // and packages. Inferring which was meant from a bare word would silently do the
@@ -26,62 +28,6 @@ type Scope struct {
 
 // IsZero reports whether no narrowing was requested.
 func (s Scope) IsZero() bool { return s.Path == "" && s.Source == "" }
-
-// Matches reports whether an entry falls inside the scope.
-func (s Scope) Matches(entry *source.Entry, sourceDir string) bool {
-	switch {
-	case s.Source != "":
-		return entrySourceName(entry) == s.Source
-	case s.Path != "":
-		// A bare source name must not match here: selecting a source is what
-		// --source is for, and it does more work (scripts, packages) than a path
-		// filter. Without this guard "mate apply nvim" would quietly apply the
-		// source's files while skipping its scripts.
-		if s.Path == entrySourceName(entry) {
-			return false
-		}
-		return matchesPath(entry, s.Path, sourceDir)
-	default:
-		return true
-	}
-}
-
-// entrySourceName returns the base name of the source directory an entry came
-// from, e.g. "nvim" for nvim/.config/nvim/init.lua.
-func entrySourceName(entry *source.Entry) string {
-	return filepath.Base(entry.SourceDir)
-}
-
-// Validate checks the scope against what the tree actually contains, so a typo
-// fails loudly rather than silently applying nothing.
-//
-// When a positional path matches nothing but does name a configured source, the
-// error points at --source: that is exactly the moment someone trips over the
-// positional/--source split.
-func (s Scope) Validate(env *Env, entries []*source.Entry) error {
-	if s.IsZero() {
-		return nil
-	}
-
-	cfg, profileName := env.Config, env.Profile
-	for _, e := range entries {
-		if s.Matches(e, cfg.SourceDir()) {
-			return nil
-		}
-	}
-
-	if s.Source != "" {
-		return fmt.Errorf("source %q has no files (configured sources: %s)",
-			s.Source, strings.Join(profile.ResolveSources(cfg, profileName), ", "))
-	}
-
-	for _, name := range profile.ResolveSources(cfg, profileName) {
-		if name == s.Path {
-			return fmt.Errorf("no files match %q; did you mean --source %s?", s.Path, s.Path)
-		}
-	}
-	return fmt.Errorf("no files match %q", s.Path)
-}
 
 // FilterSourcePaths narrows a list of absolute source directories to the scope.
 //
@@ -107,56 +53,121 @@ func (s Scope) FilterSourcePaths(paths []string) []string {
 	}
 }
 
-// Narrow limits the plan to the entries inside the scope, and fails when the
-// scope matches none of them.
-func (p *Plan) Narrow(s Scope) error {
-	if err := s.Validate(p.env, p.Tree.Files()); err != nil {
-		return err
-	}
+// Narrow limits the plan to the scope, and fails when nothing is in it. An orphan
+// counts only with orphans set, for a run that does something about them.
+func (p *Plan) Narrow(s Scope, orphans bool) error {
+	p.Tree, p.covers, p.WholeSource = p.full, nil, ""
 	if s.IsZero() {
 		return nil
 	}
+	entries := p.full.Entries
+	if orphans {
+		found, err := p.orphanEntries()
+		if err != nil {
+			return err
+		}
+		entries = slices.Concat(entries, found)
+	}
 
-	sourceDir := p.env.Config.SourceDir()
-	filtered := &source.Tree{Conflicts: p.Tree.Conflicts}
-	for _, e := range p.Tree.Entries {
-		if s.Matches(e, sourceDir) {
-			filtered.Entries = append(filtered.Entries, e)
+	if s.Source != "" {
+		p.covers = func(e *source.Entry) bool { return filepath.Base(e.SourceDir) == s.Source }
+		if !slices.ContainsFunc(entries, p.covers) {
+			return fmt.Errorf("source %q has no files (configured sources: %s)",
+				s.Source, strings.Join(profile.ResolveSources(p.env.Config, p.env.Profile), ", "))
+		}
+	} else {
+		root, err := p.root(s.Path, entries)
+		if err != nil {
+			return err
+		}
+		p.WholeSource = p.sourceAt(root)
+		p.covers = func(e *source.Entry) bool { return isAt(e, root) }
+	}
+
+	p.Tree = &source.Tree{Conflicts: p.full.Conflicts}
+	for _, e := range p.full.Entries {
+		if p.covers(e) {
+			p.Tree.Entries = append(p.Tree.Entries, e)
 		}
 	}
-	p.Tree = filtered
 	return nil
 }
 
-func matchesPath(entry *source.Entry, pattern, sourceDir string) bool {
-	relPath := filepath.Join(filepath.Base(entry.SourceDir), entry.RelPath)
+// Covers reports whether an entry is in the scope the plan was narrowed to.
+func (p *Plan) Covers(e *source.Entry) bool { return p.covers == nil || p.covers(e) }
 
-	if relPath == pattern || entry.SourcePath == pattern || entry.TargetPath == pattern {
-		return true
+// sourceAt is the name of the source whose own directory root is, or "".
+func (p *Plan) sourceAt(root string) string {
+	for _, dir := range p.env.SourcePaths {
+		if canonical(dir) == root {
+			return filepath.Base(dir)
+		}
 	}
-	if strings.HasSuffix(relPath, "/"+pattern) ||
-		strings.HasSuffix(entry.SourcePath, "/"+pattern) ||
-		strings.HasSuffix(entry.TargetPath, "/"+pattern) {
-		return true
+	return ""
+}
+
+// root is the path arg names: the first it can mean that has entries at or under
+// it. Like for Resolve, arg is a path and never a name to search for.
+func (p *Plan) root(arg string, entries []*source.Entry) (string, error) {
+	if arg == "" { // as from an unset variable; it would mean the current directory
+		return "", errors.New("the path is empty")
 	}
-	if strings.HasPrefix(relPath, pattern+"/") ||
-		strings.HasPrefix(entry.TargetPath, pattern+"/") {
-		return true
+	candidates, err := candidatePaths(arg, p.env.Config.SourceDir())
+	if err != nil {
+		return "", err
 	}
-	// A relative path is also taken from the current directory, so
-	// `mate apply .config/nvim` run in ~ covers everything under ~/.config/nvim,
-	// and `.config` run inside a source covers that source's .config.
-	if !filepath.IsAbs(pattern) {
-		if cwd, err := os.Getwd(); err == nil {
-			abs := filepath.Join(cwd, pattern)
-			// A source file also goes by its name without the attributes.
-			if entry.TargetPath == abs || entry.SourcePath == abs || filepath.Join(filepath.Dir(entry.SourcePath), entry.Name) == abs {
-				return true
+	for _, c := range candidates {
+		roots := []string{canonical(c)}
+		// A directory can itself be a link, but a deployed #link is the link.
+		if real, err := filepath.EvalSymlinks(c); err == nil {
+			roots = append(roots, real)
+		}
+		for _, root := range roots {
+			if !slices.ContainsFunc(entries, func(e *source.Entry) bool { return isAt(e, root) }) {
+				continue
 			}
-			if strings.HasPrefix(entry.TargetPath, abs+"/") || strings.HasPrefix(entry.SourcePath, abs+"/") {
-				return true
+			// Selecting a source is what --source is for, and it does more work
+			// (scripts, packages). "mate apply nvim" would quietly skip that.
+			if name := p.sourceAt(root); name != "" && name == strings.TrimRight(arg, "/") {
+				return "", fmt.Errorf("no files match %q; did you mean --source %s?", arg, name)
+			}
+			return root, nil
+		}
+	}
+	return "", p.noMatch(arg)
+}
+
+// isAt reports whether an entry deploys to or comes from root or a path under it.
+func isAt(e *source.Entry, root string) bool {
+	paths := []string{e.TargetPath, e.SourcePath}
+	if !e.Generated {
+		paths = append(paths, filepath.Join(filepath.Dir(e.SourcePath), e.Name))
+	}
+	return slices.ContainsFunc(paths, func(path string) bool {
+		path = canonical(path)
+		return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/")
+	})
+}
+
+// noMatch names the targets that arg would have found as a name, to copy from.
+func (p *Plan) noMatch(arg string) error {
+	name := "/" + strings.Trim(arg, "/") + "/"
+	var found []string
+	for _, e := range p.full.Files() {
+		if i := strings.Index(e.TargetPath+"/", name); i >= 0 {
+			if path := util.ShortenPath(e.TargetPath[:i+len(name)-1]); !slices.Contains(found, path) {
+				found = append(found, path)
 			}
 		}
 	}
-	return false
+	if len(found) == 0 {
+		return fmt.Errorf("no files match %q", arg)
+	}
+	more := ""
+	if n := len(found) - maxNamesakes; n > 0 {
+		found, more = found[:maxNamesakes], fmt.Sprintf("\n  and %d more", n)
+	}
+	return fmt.Errorf("no files match %q here; did you mean one of these?\n  %s%s", arg, strings.Join(found, "\n  "), more)
 }
+
+const maxNamesakes = 10

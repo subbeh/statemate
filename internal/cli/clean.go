@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -20,8 +21,9 @@ from any active source, usually because the file was deleted from the
 repository or its source was dropped from 'sources:'.
 
 With no arguments, the orphans are listed and nothing is removed. Name orphans
-to remove them, or pass --all for every one. Each removal is confirmed unless
---force (or --noconfirm) is given. Files you cannot write to are removed with sudo.
+to remove them, or a directory for the orphans under it, or pass --all for every
+one. Each removal is confirmed unless --force (or --noconfirm) is given. Files
+you cannot write to are removed with sudo.
 
 Hooks matching the removed files run afterwards (see 'mate hooks'); --force
 also confirms them.
@@ -29,6 +31,7 @@ also confirms them.
 To stop tracking a file without deleting it, use 'mate forget'.`,
 	Example: `  mate clean                              # list orphans
   mate clean ~/.config/old/file.conf      # remove one orphan
+  mate clean ~/.config/old                # remove the orphans under a directory
   mate clean --all                        # remove every orphan, asking for each
   mate clean --all --force                # remove every orphan without asking`,
 	RunE:              runClean,
@@ -88,19 +91,16 @@ func runClean(cmd *cobra.Command, args []string) error {
 	if all {
 		toRemove = orphans
 	} else {
-		orphanSet := make(map[string]bool)
-		for _, o := range orphans {
-			orphanSet[o] = true
-		}
 		for _, arg := range args {
-			path, err := util.AbsPath(arg)
+			found, err := p.OrphansAt(arg)
 			if err != nil {
 				return err
 			}
-			if !orphanSet[path] {
-				return fmt.Errorf("not an orphan: %s", path)
+			for _, o := range found {
+				if !slices.Contains(toRemove, o) {
+					toRemove = append(toRemove, o)
+				}
 			}
-			toRemove = append(toRemove, path)
 		}
 	}
 

@@ -103,6 +103,11 @@ func (r *hookRepo) apply(t *testing.T, args []string, sourceFlag string) error {
 
 func (r *hookRepo) applyWith(t *testing.T, args []string, sourceFlag string, opts applyOptions) error {
 	t.Helper()
+	return r.command(t, sourceFlag, func(cmd *cobra.Command) error { return applyWith(cmd, args, opts) })
+}
+
+func (r *hookRepo) command(t *testing.T, sourceFlag string, run func(*cobra.Command) error) error {
+	t.Helper()
 	cmd := &cobra.Command{}
 	cmd.Flags().String("config", "", "")
 	cmd.Flags().String("profile", "", "")
@@ -110,7 +115,7 @@ func (r *hookRepo) applyWith(t *testing.T, args []string, sourceFlag string, opt
 	if err := cmd.Flags().Set(scopeFlagName, sourceFlag); err != nil {
 		t.Fatal(err)
 	}
-	return applyWith(cmd, args, opts)
+	return run(cmd)
 }
 
 // output returns what fn prints to stdout and stderr.
@@ -146,7 +151,7 @@ func TestApplyScoped_RunsHooksForWrittenFiles(t *testing.T) {
 		lifecycle bool
 	}{
 		{name: "no scope", lifecycle: true},
-		{name: "path scope", args: []string{"app.conf"}},
+		{name: "path scope", args: []string{"~/.config/app/app.conf"}},
 		{name: "directory with a trailing slash", args: []string{"app/.config/app/"}},
 		{name: "source scope", source: "app"},
 	} {
@@ -508,6 +513,14 @@ func TestApply_CleanRemovesInScopeOrphans(t *testing.T) {
 			for _, a := range tc.args {
 				args = append(args, strings.Replace(a, "HOME", r.home, 1))
 			}
+			// mate status lists what apply --clean removes for the same scope.
+			var statusErr error
+			status := output(t, func() { statusErr = r.command(t, tc.source, func(cmd *cobra.Command) error { return runStatus(cmd, args) }) })
+			for _, f := range append(slices.Clone(tc.wantGone), tc.wantKept...) {
+				if listed, want := strings.Contains(status, f), slices.Contains(tc.wantGone, f); listed != want || statusErr != nil {
+					t.Errorf("status lists %s = %v, want %v (error %v)", f, listed, want, statusErr)
+				}
+			}
 			if err := r.applyWith(t, args, tc.source, applyOptions{force: true, clean: true}); err != nil {
 				t.Fatalf("apply --clean failed: %v", err)
 			}
@@ -741,23 +754,31 @@ func TestApply_RescansAfterBeforeScripts(t *testing.T) {
 	}
 }
 
-// mate clean takes a path relative to the current directory, like rm does.
-func TestClean_RelativePath(t *testing.T) {
+// mate clean takes paths relative to the current directory, like rm does, and
+// asks about each orphan under a directory. An empty one is not that directory.
+func TestClean_Paths(t *testing.T) {
 	r := newHookRepo(t, "sources: [app]\n")
-	src := filepath.Join(r.dir, "app", ".old")
-	writeFile(t, src, "x\n", 0644)
+	names := []string{".old", "dir/one", "dir/two", "keep"}
+	for _, name := range names {
+		writeFile(t, filepath.Join(r.dir, "app", name), "x\n", 0644)
+	}
 	if err := r.apply(t, nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(src); err != nil {
-		t.Fatal(err)
+	for _, name := range names {
+		if err := os.Remove(filepath.Join(r.dir, "app", name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Chdir(r.home)
-	withStdin(t, "y\n")
-	if err := runOn(t, runClean, "./.old"); err != nil {
+	if err := runOn(t, runClean, ""); err == nil {
+		t.Error("want an error for an empty path")
+	}
+	withStdin(t, "y\ny\nn\n")
+	if err := runOn(t, runClean, "./.old", "dir/"); err != nil {
 		t.Fatal(err)
 	}
-	wantFiles(t, r.home, map[string]bool{".old": false})
+	wantFiles(t, r.home, map[string]bool{".old": false, "dir/one": false, "dir/two": true, "keep": true})
 }
 
 // Files that could not be compared are counted next to the diffs of the others,
@@ -780,7 +801,7 @@ func TestDiff_CountsUnreadableFiles(t *testing.T) {
 	for _, tc := range []struct {
 		args    []string
 		skipped bool
-	}{{nil, true}, {[]string{"other.txt"}, false}} {
+	}{{nil, true}, {[]string{"~/.config/other/other.txt"}, false}} {
 		var err error
 		out := output(t, func() { err = runOn(t, runDiff, tc.args...) })
 		if err != nil || !strings.Contains(out, "other.txt") || strings.Contains(out, "1 file(s) skipped") != tc.skipped {

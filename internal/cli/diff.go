@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -19,8 +18,8 @@ var diffCmd = &cobra.Command{
 	Short:             "Show pending changes",
 	Long: `Show full unified diff of pending changes.
 
-The positional argument filters by file or path; use --source to limit the diff
-to a single source.
+A path limits the diff to that file, or to the files under that directory; use
+--source to limit it to a single source.
 
 Use --tool to specify an external diff tool (e.g., delta, difft, vimdiff), or
 set 'diff_tool' in config. The tool is run as '<tool> <old> <new>' and its
@@ -56,38 +55,21 @@ func runDiff(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("resolve conflicts before diffing")
 	}
 
+	scope, err := scopeFrom(cmd, args)
+	if err != nil {
+		return err
+	}
+	if err := p.Narrow(scope, false); err != nil {
+		return err
+	}
+
 	useSudo, _ := cmd.Flags().GetBool("sudo")
 	result, err := p.Changes(useSudo)
 	if err != nil {
 		return err
 	}
 	changes := result.Changes
-
-	scope, err := scopeFrom(cmd, args)
-	if err != nil {
-		return err
-	}
-	if err := scope.Validate(env, tree.Files()); err != nil {
-		return err
-	}
-
-	if !scope.IsZero() {
-		var filtered []*target.Change
-		for _, c := range changes {
-			if scope.Matches(c.Entry, cfg.SourceDir()) {
-				filtered = append(filtered, c)
-			}
-		}
-		changes = filtered
-	}
-
-	skipped := 0
-	for _, e := range tree.Entries {
-		if slices.Contains(result.Skipped, e.TargetPath) && scope.Matches(e, cfg.SourceDir()) {
-			skipped++
-		}
-	}
-	if skipped > 0 {
+	if skipped := len(result.Skipped); skipped > 0 {
 		defer fmt.Fprintf(os.Stderr, "%s %d file(s) skipped (permission denied, use --sudo to check)\n", color.YellowString("Warning:"), skipped)
 	}
 
