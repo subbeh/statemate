@@ -48,6 +48,7 @@ type bootstrap struct {
 	profile string
 	env     *plan.Env
 	secrets *secrets.Manager
+	gate    *scripts.Gate
 	// skipped holds the encrypted files already reported as left out.
 	skipped map[string]bool
 }
@@ -59,7 +60,7 @@ func bootstrapMachine(cmd *cobra.Command, repo repoURL, dir, configName string) 
 		return err
 	}
 
-	b := &bootstrap{cfgPath: filepath.Join(dir, configName), skipped: make(map[string]bool)}
+	b := &bootstrap{cfgPath: filepath.Join(dir, configName), gate: &scripts.Gate{Force: initYes}, skipped: make(map[string]bool)}
 	b.profile, _ = cmd.Flags().GetString("profile")
 	if b.secrets, err = secrets.NewManager(nil, ""); err != nil {
 		return err
@@ -163,11 +164,13 @@ func (b *bootstrap) installPackages() error {
 			return fmt.Errorf("init.packages: %w", r.Err)
 		}
 	}
-	unconfirmed, err := installMissing(results, cfg, false, initYes, plan.Scope{})
-	if err == nil && len(unconfirmed) > 0 {
+	if err := installMissing(results, cfg.AURHelper, plan.Scope{}, b.gate); err != nil {
+		return err
+	}
+	if len(b.gate.Unasked) > 0 {
 		return errNoTerminal
 	}
-	return err
+	return nil
 }
 
 // unavailableManagers lists the managers the packages name that this machine lacks.
@@ -196,7 +199,7 @@ func (b *bootstrap) runScripts(timing scripts.Timing) error {
 		return errNoTerminal
 	}
 
-	if _, err := scripts.NewExecutor(nil, b.env.TmplCtx, &scripts.Gate{Force: initYes}).Execute(due); err != nil {
+	if _, err := scripts.NewExecutor(nil, b.env.TmplCtx, b.gate).Execute(due); err != nil {
 		return err
 	}
 	return b.load()

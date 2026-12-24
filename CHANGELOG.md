@@ -8,8 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `mate apply`, `mate init` and `mate packages apply` ask about package installs with the prompt of scripts and hooks: `[Y]es / [n]o / [a]ll / [q]uit`. Enter installs, where it used to skip, and `[a]ll` given to a script covers the packages after it
+- When one package manager fails to install, the others still do, and the error names the one that failed. `mate apply` then stops before hooks and `#after` scripts, as before
+- `mate packages apply --prune` asks about removals separately, after the installs, and only `y` removes. One answer used to cover both. Nothing is removed when an install failed
+- `mate packages apply` and the package installs of `mate init` no longer take a piped answer. Without a terminal, pass `-y`, or `--yes` for `mate init`
 - `[n]o` at a hook prompt means the same as for a script: the next `mate apply` asks again. The new `[s]kip` settles the hook without running it, as `[n]o` did
-- Without a terminal, one warning at the end of `mate apply` lists the skipped scripts and hooks. There were up to three, the first before any file was written
+- Without a terminal, one warning at the end of `mate apply` lists the skipped scripts, hooks and package installs. There were up to four, the first before any file was written
 - `mate apply <path>` and `mate apply --source` remember the `#onchange` scripts they leave out, such as one in the repository root. `mate status` lists them as pending, and the next full `mate apply` offers them. They were never run for those changes
 - `mate add`, `mate cat`, `mate packages`, `mate scripts` and `mate secrets` stop at a mistake in the configuration and name it, as `mate status` does, such as a profile that extends one that does not exist or a missing source directory. They ignored it
 - `identity_command` runs at most once per command, and only when there is something to decrypt. Most commands ran it twice, even with nothing to decrypt, and `mate apply` with a `#before` script three times
@@ -28,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- Ctrl-C at the package prompt of `mate apply` stops the apply, and the hooks stay pending. It went on with the hooks and `#after` scripts
+- `mate packages apply` without a terminal lists what it left undone and points to `-y`. It stopped at the first package manager with only `EOF`
 - `mate packages apply --prune` no longer removes a declared package that moved between the AUR and the official repositories. One declared for `aur` was also reported as missing for good once it was in the repositories
 - A package manager that fails to say what is installed is skipped with a warning that names it, and the others go on. `mate apply` and `mate status` skipped the packages of every manager, with only `exit status 2` for a reason. `mate packages apply` installs the rest and then fails
 - When `brew list` fails, brew is skipped the same way. All of its packages were reported as missing, and `--prune` could remove one declared by an alias

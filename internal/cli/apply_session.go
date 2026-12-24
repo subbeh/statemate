@@ -11,6 +11,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/hooks"
+	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/source"
@@ -388,7 +389,20 @@ func (s *applySession) noteChange(c hooks.Change) error {
 }
 
 func (s *applySession) installPackages() error {
-	return promptMissingPackages(s.env.Config, s.env.Profile, s.sources, s.env.TmplCtx, s.dryRun, s.autoConfirm(), s.scope)
+	// A file-scoped run touches files only.
+	if s.scope.Path != "" {
+		return nil
+	}
+	// Failing to check packages does not fail an apply whose files are already
+	// written, but a broken .mate.yaml must not make them disappear without a word.
+	results, err := packages.ComputeSync(s.env.Config, s.env.Profile, s.sources,
+		packages.WithDirConfigRenderer(plan.DirConfigRenderer(s.env.TmplCtx)))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\n%s skipping packages: %v\n", color.YellowString("Warning:"), err)
+		return nil
+	}
+	_ = warnUnchecked(results)
+	return installMissing(results, s.env.Config.AURHelper, s.scope, s.gate)
 }
 
 // runHooks runs the hooks this run triggered and those an earlier one left

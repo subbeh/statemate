@@ -140,7 +140,8 @@ as written, so Homebrew's versioned formulae work like any other package:
 
 ```yaml
 packages:
-  brew: [node@20, python@3.12]
+  - node@20: brew
+  - python@3.12: brew
 ```
 
 ## Commands
@@ -154,17 +155,23 @@ mate packages apply --prune    # also remove packages not in config
 mate packages apply -y         # without the confirmation prompt (or --noconfirm)
 ```
 
-`mate packages apply` asks once per manager before installing.
-
-`mate apply` also prompts, after writing files, once per manager:
+Both `mate packages apply` and `mate apply`, after it has written the files, ask
+once per manager:
 
 ```
-Missing pacman packages: keyd, tlp
-Install? [y/N]
+Install pacman packages keyd, tlp?
+[Y]es / [n]o / [a]ll / [q]uit:
 ```
 
-`--force` answers yes. `--dry-run` lists the packages without prompting. Without
-a terminal to prompt on, installs are skipped with a warning.
+It is the [prompt of scripts](scripts.md#confirmation) and hooks: Enter installs,
+and in `mate apply` an `[a]ll` given to a script or a package install covers
+everything after it. `[q]uit` stops the apply. When the packages of one manager
+fail to install, the others still do. The apply then stops before hooks and
+`#after` scripts, which may need the missing package.
+
+In `mate apply`, `--force` installs without asking, `--dry-run` lists the packages,
+and without a terminal to prompt on, installs are skipped with a warning.
+`mate packages apply` fails without a terminal, unless `-y` is given.
 
 `mate apply <path>` skips packages entirely, and `mate apply --source <name>`
 only considers that source's packages. `mate status` reports missing packages
@@ -222,7 +229,10 @@ publishes contain no aliases — declaring the canonical name avoids the ambigui
 
 ### `--prune`
 
-`--prune` uninstalls anything not declared in your configuration. Since "not
+`--prune` uninstalls anything not declared in your configuration, after it has
+installed what is missing. It asks once per manager, and only `y` removes: Enter
+and an earlier `[a]ll` do not. `-y` removes without asking. Nothing is removed when
+an install failed. Since "not
 declared" includes packages you installed deliberately but never wrote down, review
 `mate packages list --all` first.
 

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
-	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/state"
 )
 
@@ -105,30 +104,29 @@ func TestApply_OnchangeScriptNotRunStaysPending(t *testing.T) {
 	}
 }
 
-// Scripts and hooks are asked about in the same way, and [n]o and [s]kip mean the
-// same for both.
-func TestApply_OneGateForScriptsAndHooks(t *testing.T) {
+// Package installs, scripts and hooks are asked about in the same way, and an
+// answer means the same for each.
+func TestApply_OneGate(t *testing.T) {
 	for _, tc := range []struct {
-		name, keys    string // nobody to ask without keys; the hook comes first
+		name, keys    string // nobody to ask without keys; package, hook, then scripts
 		noScripts     bool
+		installed     bool
 		ran           bool
 		pending       bool
 		wantErr, warn bool
 	}{
-		{name: "no", keys: "n\nn\nn\n", pending: true},
-		{name: "skip", keys: "s\ns\nn\n"}, // the last one is an #always script
-		{name: "all", keys: "a", ran: true},
+		{name: "no", keys: "n\nn\nn\nn\n", pending: true},
+		{name: "skip", keys: "s\nn\ns\ns\nn\n"}, // not offered for a package or an #always script
+		{name: "all", keys: "a", installed: true, ran: true},
 		{name: "quit", keys: "q", pending: true, wantErr: true},
 		{name: "no terminal", pending: true, warn: true},
-		{name: "--no-scripts", keys: "a", noScripts: true, pending: true}, // would run if asked
+		{name: "--no-scripts", keys: "a", noScripts: true, installed: true, pending: true}, // would run if asked
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newHookRepo(t, "sources: [app]\n")
+			r := newHookRepo(t, "sources: [app]\npackages: [foo: pacman]\n")
+			fakeManagers(t, r)
 			writeFile(t, filepath.Join(r.dir, ".matescripts", "a.sh#onchange#after"), "#!/bin/sh\ntouch \"$MARKS/onchange\"\n", 0755)
-			orig := scripts.IsInteractive
-			scripts.IsInteractive = func() bool { return tc.keys != "" }
-			t.Cleanup(func() { scripts.IsInteractive = orig })
-			withStdin(t, tc.keys)
+			answerPrompts(t, tc.keys)
 
 			var err error
 			out := output(t, func() {
@@ -136,6 +134,9 @@ func TestApply_OneGateForScriptsAndHooks(t *testing.T) {
 			})
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("apply: %v\n%s", err, out)
+			}
+			if got := r.packageCalls(t); (got == "pacman -S --noconfirm foo\n") != tc.installed || !tc.installed && got != "" {
+				t.Errorf("package commands: %q, want an install: %v", got, tc.installed)
 			}
 			if r.ran("app-own") != tc.ran || r.ran("onchange") != tc.ran {
 				t.Errorf("hook ran: %v, script ran: %v, want %v", r.ran("app-own"), r.ran("onchange"), tc.ran)
@@ -147,8 +148,12 @@ func TestApply_OneGateForScriptsAndHooks(t *testing.T) {
 				}
 			}
 			_, warning, _ := strings.Cut(out, "Warning:")
-			if warned := strings.Contains(warning, "hook app/own") && strings.Contains(warning, "a.sh (after"); warned != tc.warn || strings.Count(out, "Warning:") > 1 {
-				t.Errorf("want one warning for both: %v\n%s", tc.warn, out)
+			warned := true
+			for _, name := range []string{"pacman package foo", "hook app/own", "a.sh (after"} {
+				warned = warned && strings.Contains(warning, name)
+			}
+			if warned != tc.warn || strings.Count(out, "Warning:") > 1 {
+				t.Errorf("want one warning for all: %v\n%s", tc.warn, out)
 			}
 		})
 	}
