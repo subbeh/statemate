@@ -18,6 +18,14 @@ func newEnv(cmd *cobra.Command, opts ...config.LoadOption) (*plan.Env, error) {
 	return plan.NewEnv(cfgPath, profileName, opts...)
 }
 
+// loadConfig resolves the config and profile like newEnv, for commands that also
+// have to work when a var_files file cannot be decrypted.
+func loadConfig(cmd *cobra.Command) (*config.Config, string, error) {
+	cfgPath, _ := cmd.Flags().GetString("config")
+	profileName, _ := cmd.Flags().GetString("profile")
+	return plan.LoadConfig(cfgPath, profileName)
+}
+
 // printConflicts lists the targets that more than one source deploys, headed
 // by label.
 func printConflicts(tree *source.Tree, label string) {

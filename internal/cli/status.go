@@ -60,7 +60,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, profileName, sourcePaths, enc, tmplCtx := env.Config, env.Profile, env.SourcePaths, env.Enc, env.TmplCtx
+	cfg, profileName, sourcePaths, tmplCtx := env.Config, env.Profile, env.SourcePaths, env.TmplCtx
 
 	p, err := env.Plan()
 	if err != nil {
@@ -102,12 +102,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	var pendingSecrets int
 	{
 		if mgr := env.Secrets; mgr != nil {
-			templateFiles := discoverTemplateFiles(cfg, profileName, sourcePaths)
-			var decryptFn func([]byte) ([]byte, error)
-			if enc.CanDecrypt() {
-				decryptFn = enc.Decrypt
-			}
-			items := secrets.DiscoverByRendering(templateFiles, tmplCtx, decryptFn)
+			items := referencedSecrets(env, sourcePaths)
 			var cached map[string]*secrets.CachedValue
 			if len(items) > 0 {
 				cached = mgr.ListCached()

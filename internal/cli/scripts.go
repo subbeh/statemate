@@ -89,16 +89,9 @@ func init() {
 }
 
 func runScriptsList(cmd *cobra.Command, args []string) error {
-	cfgPath, _ := cmd.Flags().GetString("config")
-
-	cfg, err := config.Load(cfgPath)
+	cfg, profileName, err := loadConfig(cmd)
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
+		return err
 	}
 
 	sources := profile.ResolveSources(cfg, profileName)
@@ -320,17 +313,11 @@ func matchesChain(target string, chain []string) bool {
 }
 
 func runScript(cmd *cobra.Command, args []string) error {
-	cfgPath, _ := cmd.Flags().GetString("config")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-	cfg, err := config.Load(cfgPath)
+	cfg, profileName, err := loadConfig(cmd)
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
+		return err
 	}
 
 	sources := profile.ResolveSources(cfg, profileName)

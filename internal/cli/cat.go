@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/subbeh/statemate/internal/config"
 )
 
 var catCmd = &cobra.Command{
@@ -40,10 +39,9 @@ func runCat(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	cfgPath, _ := cmd.Flags().GetString("config")
-	cfg, err := config.Load(cfgPath)
+	cfg, _, err := loadConfig(cmd)
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return err
 	}
 
 	if cfg.Age == nil {

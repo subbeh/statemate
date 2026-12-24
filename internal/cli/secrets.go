@@ -10,11 +10,11 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
+	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
 	"github.com/subbeh/statemate/internal/source"
-	"github.com/subbeh/statemate/internal/template"
 	"github.com/subbeh/statemate/internal/util"
 )
 
@@ -215,55 +215,33 @@ func runSecretsStatus(cmd *cobra.Command, args []string) error {
 }
 
 func setupSecrets(cmd *cobra.Command) (*secrets.Manager, []secrets.FetchItem, error) {
-	cfgPath, _ := cmd.Flags().GetString("config")
-
-	cfg, err := config.Load(cfgPath)
+	env, err := newEnv(cmd)
 	if err != nil {
-		return nil, nil, fmt.Errorf("loading config: %w", err)
+		return nil, nil, err
+	}
+	if env.Secrets == nil {
+		return nil, nil, fmt.Errorf("cannot tell where the secrets cache is (set secrets_cache or $HOME)")
 	}
 
-	profileName, _ := cmd.Flags().GetString("profile")
-	if profileName == "" {
-		profileName = profile.Detect(cfg)
-	}
-
-	sources := profile.ResolveSources(cfg, profileName)
-	sourcePaths := cfg.ResolveSourcePaths(sources)
-
-	enc, err := cfg.Encryptor()
-	if err != nil {
-		return nil, nil, fmt.Errorf("setting up encryption: %w", err)
-	}
-
-	mgr, err := secrets.NewManager(enc, cfg.SecretsCache)
-	if err != nil {
-		return nil, nil, fmt.Errorf("setting up secrets: %w", err)
-	}
-
-	// Discover all bitwarden() calls by rendering templates
-	templateFiles := discoverTemplateFiles(cfg, profileName, sourcePaths)
-
-	var decryptFn func([]byte) ([]byte, error)
-	var ctxOpts []template.ContextOption
-	if enc.CanDecrypt() {
-		decryptFn = enc.Decrypt
-		ctxOpts = append(ctxOpts, template.WithDecrypt(enc.Decrypt))
-	}
-
-	tmplCtx, err := template.NewContext(cfg, profileName, ctxOpts...)
-	if err != nil {
-		return nil, nil, fmt.Errorf("creating template context: %w", err)
-	}
-
-	items := secrets.DiscoverByRendering(templateFiles, tmplCtx, decryptFn)
+	items := referencedSecrets(env, env.SourcePaths)
 	if len(items) > 0 {
 		// Otherwise the cache reads as empty, and every secret as missing.
-		if err := enc.LoadIdentity(); err != nil {
+		if err := env.Enc.LoadIdentity(); err != nil {
 			return nil, nil, fmt.Errorf("reading the secrets cache: %w", err)
 		}
 	}
 
-	return mgr, items, nil
+	return env.Secrets, items, nil
+}
+
+// referencedSecrets are the secrets that the templates of the sources ask for,
+// found by rendering them.
+func referencedSecrets(env *plan.Env, sourcePaths []string) []secrets.FetchItem {
+	var decryptFn func([]byte) ([]byte, error)
+	if env.Enc.CanDecrypt() {
+		decryptFn = env.Enc.Decrypt
+	}
+	return secrets.DiscoverByRendering(discoverTemplateFiles(env.Config, env.Profile, sourcePaths), env.TmplCtx, decryptFn)
 }
 
 // discoverTemplateFiles lists the templates whose secrets mate apply would need:
