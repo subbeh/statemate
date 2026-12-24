@@ -104,18 +104,19 @@ age:
   identity: "~/.config/statemate/key.txt"
   identity_command: "op read op://Private/age/key"
   recipients:
-    - age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+    - age1pq1…
 ```
 
 `identity` is a path to an age private key file, as written by `age-keygen`, used
 for decryption. Alternatively `identity_command` runs a command that prints the
 key on stdout, which is useful when the key lives in a password manager rather
-than on disk. If both are set, `identity_command` wins. Its output must be the
-bare `AGE-SECRET-KEY-…` line, without the comments `age-keygen` writes. It runs
-at most once per command, and only when there is something to decrypt.
+than on disk. If both are set, `identity_command` wins. Its output is
+the `AGE-SECRET-KEY-…` line, with or without the comments `age-keygen` writes. It
+runs at most once per command, and only when there is something to decrypt.
 
-`recipients` are the public keys (`age1…`) files are encrypted *to*. Include every
-key that needs to read them. SSH keys are not supported as recipients.
+`recipients` are the public keys files are encrypted *to*: post-quantum
+(`age1pq1…`) or classic (`age1…`), but not both kinds together. Include every key
+that needs to read them. SSH keys are not supported as recipients.
 
 [Encryption](encryption.md) walks through creating a key and storing it.
 

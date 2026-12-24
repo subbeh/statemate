@@ -33,11 +33,11 @@ func NewAgeEncryptor(identitySource string, identityCommand string, recipientStr
 
 	if identityCommand != "" {
 		enc.identities = sync.OnceValues(func() ([]age.Identity, error) {
-			identity, err := loadIdentityFromCommand(identityCommand)
+			identities, err := loadIdentityFromCommand(identityCommand)
 			if err != nil {
 				return nil, fmt.Errorf("%w: loading identity from command: %w", ErrIdentity, err)
 			}
-			return []age.Identity{identity}, nil
+			return identities, nil
 		})
 	} else if identitySource != "" {
 		enc.identities = sync.OnceValues(func() ([]age.Identity, error) {
@@ -50,7 +50,12 @@ func NewAgeEncryptor(identitySource string, identityCommand string, recipientStr
 	}
 
 	for _, r := range recipientStrs {
-		recipient, err := age.ParseX25519Recipient(r)
+		// age only refuses a mix when encrypting, which in mate edit is after the
+		// user has made their changes.
+		if isPostQuantum(r) != isPostQuantum(recipientStrs[0]) {
+			return nil, errors.New("recipients mix post-quantum (age1pq1…) and classic (age1…) keys, which age does not allow: use one kind for all of them")
+		}
+		recipient, err := parseRecipient(r)
 		if err != nil {
 			return nil, fmt.Errorf("parsing recipient %q: %w", r, err)
 		}
@@ -60,13 +65,20 @@ func NewAgeEncryptor(identitySource string, identityCommand string, recipientStr
 	return enc, nil
 }
 
+func isPostQuantum(recipient string) bool {
+	return strings.HasPrefix(recipient, "age1pq1")
+}
+
+func parseRecipient(s string) (age.Recipient, error) {
+	if isPostQuantum(s) {
+		return age.ParseHybridRecipient(s)
+	}
+	return age.ParseX25519Recipient(s)
+}
+
 func loadIdentity(source string) ([]age.Identity, error) {
 	if strings.HasPrefix(source, "AGE-SECRET-KEY-") {
-		identity, err := age.ParseX25519Identity(source)
-		if err != nil {
-			return nil, err
-		}
-		return []age.Identity{identity}, nil
+		return age.ParseIdentities(strings.NewReader(source))
 	}
 
 	path := expandPath(source)
@@ -79,14 +91,13 @@ func loadIdentity(source string) ([]age.Identity, error) {
 	return age.ParseIdentities(f)
 }
 
-func loadIdentityFromCommand(cmd string) (age.Identity, error) {
+func loadIdentityFromCommand(cmd string) ([]age.Identity, error) {
 	out, err := util.Command("sh", "-c", cmd).Output()
 	if err != nil {
 		return nil, err
 	}
 
-	identityStr := strings.TrimSpace(string(out))
-	return age.ParseX25519Identity(identityStr)
+	return age.ParseIdentities(bytes.NewReader(bytes.TrimSpace(out)))
 }
 
 func expandPath(path string) string {
@@ -161,14 +172,19 @@ func (e *AgeEncryptor) EncryptToIdentity(plaintext []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var recipients []age.Recipient
+	var recipients, classic []age.Recipient
 	for _, id := range identities {
 		switch id := id.(type) {
 		case *age.X25519Identity:
-			recipients = append(recipients, id.Recipient())
+			classic = append(classic, id.Recipient())
 		case *age.HybridIdentity:
 			recipients = append(recipients, id.Recipient())
 		}
+	}
+	// age refuses to mix the two kinds, and a key file holds both while the user
+	// changes keys.
+	if len(recipients) == 0 {
+		recipients = classic
 	}
 	if len(recipients) == 0 {
 		return nil, fmt.Errorf("no identity configured that can be encrypted to")

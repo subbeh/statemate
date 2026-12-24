@@ -3,6 +3,7 @@ package encrypt
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"filippo.io/age"
@@ -182,5 +183,51 @@ func TestNoRecipientsEncryptFails(t *testing.T) {
 	_, err := enc.Encrypt([]byte("test"))
 	if err == nil {
 		t.Error("expected error when encrypting without recipients")
+	}
+}
+
+func TestPostQuantumKeys(t *testing.T) {
+	pq, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	classic, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipient := pq.Recipient().String()
+
+	// A file from age-keygen that also holds the old key, as while changing keys.
+	keyFile := filepath.Join(t.TempDir(), "key.txt")
+	content := "# public key: " + recipient + "\n" + classic.String() + "\n" + pq.String() + "\n"
+	if err := os.WriteFile(keyFile, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, src := range map[string]struct{ identity, command string }{
+		"inline":             {identity: pq.String()},
+		"command":            {command: "echo " + pq.String()},
+		"command, both keys": {command: "cat " + keyFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			enc, err := NewAgeEncryptor(src.identity, src.command, []string{recipient})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, encrypt := range []func([]byte) ([]byte, error){enc.Encrypt, enc.EncryptToIdentity} {
+				ciphertext, err := encrypt([]byte("secret"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err := enc.Decrypt(ciphertext); err != nil || string(got) != "secret" {
+					t.Errorf("Decrypt = %q, %v", got, err)
+				}
+			}
+		})
+	}
+
+	_, err = NewAgeEncryptor("", "", []string{classic.Recipient().String(), recipient})
+	if err == nil || !strings.Contains(err.Error(), "mix post-quantum") {
+		t.Errorf("mixed recipients: err = %v", err)
 	}
 }
