@@ -140,7 +140,7 @@ func runScriptsList(cmd *cobra.Command, args []string) error {
 	var data [][]string
 
 	for _, script := range allScripts {
-		active := script.Profile == "" || matchesChain(script.Profile, profileChain)
+		active := script.Profile == "" || slices.Contains(profileChain, script.Profile)
 
 		var status string
 		if !active {
@@ -303,15 +303,6 @@ func truncateDescriptions(rows [][]string, budget int) {
 	}
 }
 
-func matchesChain(target string, chain []string) bool {
-	for _, p := range chain {
-		if p == target {
-			return true
-		}
-	}
-	return false
-}
-
 func runScript(cmd *cobra.Command, args []string) error {
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 
@@ -395,7 +386,7 @@ func executeScripts(cfg *config.Config, profileName string, dryRun bool, list sc
 		tmplCtx = env.TmplCtx
 	}
 
-	executor := scripts.NewExecutor(db, tmplCtx, dryRun)
+	executor := scripts.NewExecutor(db, tmplCtx, &scripts.Gate{DryRun: dryRun})
 	for _, script := range list {
 		if err := executor.ExecuteOne(script); err != nil {
 			return fmt.Errorf("running script %s: %w", script.Name, err)

@@ -49,15 +49,7 @@ func (h *Hook) Scope() string {
 
 // ActiveFor reports whether the hook applies under the given profile chain.
 func (h *Hook) ActiveFor(profileChain []string) bool {
-	if h.Profile == "" {
-		return true
-	}
-	for _, p := range profileChain {
-		if p == h.Profile {
-			return true
-		}
-	}
-	return false
+	return h.Profile == "" || slices.Contains(profileChain, h.Profile)
 }
 
 // Matches reports whether a target path matches any of the hook's patterns.

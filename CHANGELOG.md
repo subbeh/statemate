@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `[n]o` at a hook prompt means the same as for a script: the next `mate apply` asks again. The new `[s]kip` settles the hook without running it, as `[n]o` did
+- Without a terminal, one warning at the end of `mate apply` lists the skipped scripts and hooks. There were up to three, the first before any file was written
 - `mate apply <path>` and `mate apply --source` remember the `#onchange` scripts they leave out, such as one in the repository root. `mate status` lists them as pending, and the next full `mate apply` offers them. They were never run for those changes
 - `mate add`, `mate cat`, `mate packages`, `mate scripts` and `mate secrets` stop at a mistake in the configuration and name it, as `mate status` does, such as a profile that extends one that does not exist or a missing source directory. They ignored it
 - `identity_command` runs at most once per command, and only when there is something to decrypt. Most commands ran it twice, even with nothing to decrypt, and `mate apply` with a `#before` script three times

@@ -106,14 +106,14 @@ func TestDiscoverPopulatesDescription(t *testing.T) {
 }
 
 // newTestExecutor builds an executor over a temp state DB.
-func newTestExecutor(t *testing.T, dryRun bool) *Executor {
+func newTestExecutor(t *testing.T, gate *Gate) *Executor {
 	t.Helper()
 	db, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return NewExecutor(db, nil, dryRun)
+	return NewExecutor(db, nil, gate)
 }
 
 func TestCanMarkSkipped(t *testing.T) {
@@ -147,7 +147,7 @@ func TestCanMarkSkippedMatchesRecordRun(t *testing.T) {
 	path := writeScript(t, dir, "01-x.sh#once#before", "#!/bin/bash\ntrue\n")
 
 	for _, freq := range []Frequency{FreqOnce, FreqOnchange, FreqDaily, FreqWeekly, FreqMonthly, FreqAlways, FreqManual} {
-		executor := newTestExecutor(t, false)
+		executor := newTestExecutor(t, &Gate{})
 		script := &Script{Path: path, Name: "x", Frequency: freq, ContentHash: "h"}
 
 		if err := executor.recordRun(script); err != nil {
@@ -170,7 +170,7 @@ func TestSkipMarkRecordsWithoutRunning(t *testing.T) {
 	marker := filepath.Join(dir, "marker")
 	path := writeScript(t, dir, "01-x.sh#once#before", "#!/bin/bash\ntouch "+marker+"\n")
 
-	executor := newTestExecutor(t, false)
+	executor := newTestExecutor(t, &Gate{})
 	script := &Script{Path: path, Name: "x", Frequency: FreqOnce, Timing: TimingBefore, ContentHash: "h"}
 
 	if err := executor.recordRun(script); err != nil {
@@ -194,33 +194,6 @@ func TestSkipMarkRecordsWithoutRunning(t *testing.T) {
 	}
 }
 
-func TestExecute_NoScriptsSkipsEverything(t *testing.T) {
-	dir := t.TempDir()
-	marker := filepath.Join(dir, "marker")
-	path := writeScript(t, dir, "01-x#always#before.sh", "#!/bin/bash\ntouch "+marker+"\n")
-
-	script := &Script{Path: path, Name: "x", Frequency: FreqAlways, Timing: TimingBefore}
-
-	executor := newTestExecutor(t, false).WithConfirmation(false, true)
-	result, err := executor.Execute(Scripts{script})
-	if err != nil {
-		t.Fatalf("execute failed: %v", err)
-	}
-
-	if result.Executed != 0 {
-		t.Errorf("expected nothing executed with --no-scripts, got %d", result.Executed)
-	}
-	if result.Skipped != 1 {
-		t.Errorf("expected 1 skipped, got %d", result.Skipped)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Error("script must not run with --no-scripts")
-	}
-	if len(result.SkippedNoTTY) != 0 {
-		t.Error("--no-scripts is explicit, so it should not warn about a missing TTY")
-	}
-}
-
 // Tests run without a TTY, so this exercises the non-interactive path.
 func TestExecute_NoTTYSkipsAndReports(t *testing.T) {
 	dir := t.TempDir()
@@ -235,7 +208,7 @@ func TestExecute_NoTTYSkipsAndReports(t *testing.T) {
 		Description: "does a thing",
 	}
 
-	executor := newTestExecutor(t, false).WithConfirmation(false, false)
+	executor := newTestExecutor(t, &Gate{})
 	result, err := executor.Execute(Scripts{script})
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
@@ -244,8 +217,8 @@ func TestExecute_NoTTYSkipsAndReports(t *testing.T) {
 	if result.Executed != 0 {
 		t.Errorf("expected nothing executed without a TTY, got %d", result.Executed)
 	}
-	if len(result.SkippedNoTTY) != 1 {
-		t.Fatalf("expected 1 script reported as skipped for no TTY, got %d", len(result.SkippedNoTTY))
+	if got := executor.Gate.Unasked; len(got) != 1 {
+		t.Fatalf("expected 1 script reported as skipped for no TTY, got %q", got)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Error("script must not run when it could not be confirmed")
@@ -259,7 +232,7 @@ func TestExecute_ForceRunsWithoutPrompting(t *testing.T) {
 
 	script := &Script{Path: path, Name: "x", Frequency: FreqAlways, Timing: TimingBefore}
 
-	executor := newTestExecutor(t, false).WithConfirmation(true, false)
+	executor := newTestExecutor(t, &Gate{Force: true})
 	result, err := executor.Execute(Scripts{script})
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
@@ -268,7 +241,7 @@ func TestExecute_ForceRunsWithoutPrompting(t *testing.T) {
 	if result.Executed != 1 {
 		t.Errorf("expected 1 executed with --force, got %d", result.Executed)
 	}
-	if len(result.SkippedNoTTY) != 0 {
+	if len(executor.Gate.Unasked) != 0 {
 		t.Error("--force should not report TTY skips")
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -284,7 +257,7 @@ func TestExecute_DryRunDoesNotPrompt(t *testing.T) {
 
 	script := &Script{Path: path, Name: "x", Frequency: FreqAlways, Timing: TimingBefore}
 
-	executor := newTestExecutor(t, true).WithConfirmation(false, false)
+	executor := newTestExecutor(t, &Gate{DryRun: true})
 	result, err := executor.Execute(Scripts{script})
 	if err != nil {
 		t.Fatalf("dry run failed: %v", err)
@@ -293,7 +266,7 @@ func TestExecute_DryRunDoesNotPrompt(t *testing.T) {
 	if result.Executed != 1 {
 		t.Errorf("expected 1 would-run in dry run, got %d", result.Executed)
 	}
-	if len(result.SkippedNoTTY) != 0 {
+	if len(executor.Gate.Unasked) != 0 {
 		t.Error("dry run should not report TTY skips")
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -304,7 +277,7 @@ func TestExecute_DryRunDoesNotPrompt(t *testing.T) {
 // Scripts that are not due are skipped silently: listing every one on each
 // apply buried the files that actually changed.
 func TestExecute_DoesNotListSkippedScripts(t *testing.T) {
-	e := newTestExecutor(t, false)
+	e := newTestExecutor(t, &Gate{})
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -328,21 +301,41 @@ func TestExecute_DoesNotListSkippedScripts(t *testing.T) {
 	}
 }
 
-// Enter on its own answers yes at a script or hook prompt.
-func TestConfirm_EnterRuns(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = w.WriteString("\n")
-	_ = w.Close()
-	old := os.Stdin
-	os.Stdin = r
-	t.Cleanup(func() { os.Stdin = old; _ = r.Close() })
+func TestGate_Ask(t *testing.T) {
+	orig, stdin := IsInteractive, os.Stdin
+	IsInteractive = func() bool { return true }
+	t.Cleanup(func() { IsInteractive, os.Stdin = orig, stdin })
 
-	ok, err := newTestExecutor(t, false).Confirm("hook x", nil)
-	if err != nil || !ok {
-		t.Fatalf("Enter should confirm, got ok=%v err=%v", ok, err)
+	for _, tc := range []struct {
+		keys        string
+		unskippable bool
+		want        Answer
+		wantErr     bool
+		// wantForce says that later steps run without asking.
+		wantForce bool
+	}{
+		{keys: "\n", want: Run},
+		{keys: "y", want: Run},
+		{keys: "n", want: NotNow},
+		{keys: "s", want: MarkDone},
+		{keys: "s\nn", unskippable: true, want: NotNow}, // asks again
+		{keys: "a", want: Run, wantForce: true},
+		{keys: "q", want: NotNow, wantErr: true},
+		{keys: "", want: NotNow, wantErr: true}, // end of input is no consent
+	} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.WriteString(tc.keys)
+		_ = w.Close()
+		os.Stdin = r
+		gate := &Gate{}
+		got, err := gate.Ask(Step{Title: "x", Skippable: !tc.unskippable})
+		_ = r.Close()
+		if got != tc.want || (err != nil) != tc.wantErr || gate.Force != tc.wantForce {
+			t.Errorf("%q: got %v, %v, force=%v", tc.keys, got, err, gate.Force)
+		}
 	}
 }
 
@@ -361,11 +354,12 @@ func TestExecute_NoConfirmRunsWithoutTTY(t *testing.T) {
 	}
 
 	script := &Script{Path: path, Name: "x", Frequency: FreqAlways, Timing: TimingBefore, NoConfirm: true}
-	result, err := newTestExecutor(t, false).WithConfirmation(false, false).Execute(Scripts{script})
+	executor := newTestExecutor(t, &Gate{})
+	result, err := executor.Execute(Scripts{script})
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
 	}
-	if result.Executed != 1 || len(result.SkippedNoTTY) != 0 {
+	if result.Executed != 1 || len(executor.Gate.Unasked) != 0 {
 		t.Errorf("expected the script to run without prompting, got %+v", result)
 	}
 	if _, err := os.Stat(marker); err != nil {

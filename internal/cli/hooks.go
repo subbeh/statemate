@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fatih/color"
 	"github.com/olekukonko/tablewriter"
 	"github.com/olekukonko/tablewriter/tw"
 	"github.com/spf13/cobra"
@@ -209,12 +208,8 @@ func runHooksRun(cmd *cobra.Command, args []string) error {
 	defer func() { _ = db.Close() }()
 
 	tmplCtx := env.tmplCtx
-	executor := scripts.NewExecutor(db, tmplCtx, dryRun).WithConfirmation(true, false)
-	runner := hooks.NewRunner(executor, tmplCtx, hooks.Options{
-		DryRun:       dryRun,
-		Force:        true,
-		ProfileChain: env.profileChain,
-	})
+	executor := scripts.NewExecutor(db, tmplCtx, &scripts.Gate{DryRun: dryRun, Force: true})
+	runner := hooks.NewRunner(executor, tmplCtx, hooks.Options{ProfileChain: env.profileChain})
 	if err := runner.RunOne(h); err != nil {
 		return fmt.Errorf("hook %s failed: %w", h.Name, err)
 	}
@@ -274,12 +269,12 @@ func recordPendingHooks(set hooks.Set, profileChain []string, db *state.DB, chan
 	return nil
 }
 
-// runTriggeredHooks runs triggered hooks and reports hooks that were skipped.
-// The returned error is set only when the user quits; failed hooks are in the
-// result, so the caller can finish its work before failing.
+// runTriggeredHooks runs triggered hooks. The returned error is set only when the
+// user quits; failed hooks are in the result, so the caller can finish its work
+// before failing.
 //
-// The hooks were recorded as pending beforehand, and one that ran or was declined
-// is cleared here. The rest stay pending and are offered again on the next apply.
+// The hooks were recorded as pending beforehand, and one that is settled is
+// cleared here. The rest stay pending and are offered again on the next apply.
 func runTriggeredHooks(runner *hooks.Runner, triggered []*hooks.Triggered, db *state.DB, announce bool) (*hooks.Result, error) {
 	if len(triggered) == 0 {
 		return nil, nil
@@ -287,24 +282,11 @@ func runTriggeredHooks(runner *hooks.Runner, triggered []*hooks.Triggered, db *s
 	if announce {
 		fmt.Println(bold("Running hooks..."))
 	}
-
-	// Report what was skipped even when the user quit part-way.
 	res, err := runner.Run(triggered)
-	for _, name := range slices.Concat(res.Done, res.Declined) {
+	for _, name := range res.Settled {
 		if clearErr := db.ClearPendingHook(name); clearErr != nil {
 			return res, errors.Join(err, clearErr)
 		}
-	}
-	for _, name := range res.Declined {
-		fmt.Printf("  skipped hook %s; run it later with 'mate hooks run %s'\n", name, name)
-	}
-	if len(res.SkippedNoTTY) > 0 {
-		fmt.Fprintf(os.Stderr, "\n%s %d hook(s) skipped (no terminal to confirm on):\n", color.YellowString("Warning:"), len(res.SkippedNoTTY))
-		for _, s := range res.SkippedNoTTY {
-			fmt.Fprintf(os.Stderr, "  - %s\n", s)
-		}
-		fmt.Fprintln(os.Stderr, "They stay pending and are offered again on the next apply.")
-		fmt.Fprintln(os.Stderr, "Run them with 'mate hooks run <name>', or pass --force next time.")
 	}
 	return res, err
 }
@@ -347,9 +329,10 @@ func (r *removalHooks) run(force bool) error {
 		return !slices.ContainsFunc(triggered, func(t *hooks.Triggered) bool { return t.Name == name })
 	})
 
-	executor := scripts.NewExecutor(r.db, tmplCtx, false).WithConfirmation(force, false)
-	runner := hooks.NewRunner(executor, tmplCtx, hooks.Options{Force: force, ProfileChain: chain})
+	gate := &scripts.Gate{Force: force}
+	runner := hooks.NewRunner(scripts.NewExecutor(r.db, tmplCtx, gate), tmplCtx, hooks.Options{ProfileChain: chain})
 	res, err := runTriggeredHooks(runner, r.set.WithPending(triggered, pending, chain), r.db, false)
+	warnUnasked(gate)
 	if err != nil {
 		return err
 	}

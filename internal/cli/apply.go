@@ -73,10 +73,10 @@ skipped with a warning. An #onchange script that was due but did not run stays
 pending, and the next full apply offers it again.
 
 Hooks run for the files this apply wrote, after packages and before #after
-scripts, and are confirmed the same way (without [s]kip). A failed hook does
-not stop the others, but the apply exits non-zero. A hook that did not run, or
-failed, stays pending and is offered again on the next apply; [n]o settles it.
-See 'mate hooks'.
+scripts, and are confirmed the same way. A failed hook does not stop the
+others, but the apply exits non-zero. A hook that did not run, or failed, stays
+pending and is offered again on the next apply; [s]kip settles it. See
+'mate hooks'.
 
 Any other step that fails stops the apply. The files written until then stay,
 their hooks stay pending, and the next apply goes on from there.
@@ -293,17 +293,17 @@ func pageDiffs(changes []*target.Change, tmplCtx *template.Context, enc *encrypt
 	return cmd.Run()
 }
 
-// warnSkippedScripts reports scripts that were due but could not be confirmed
-// because there was no terminal to prompt on.
-func warnSkippedScripts(res *scripts.ExecuteResult) {
-	if res == nil || len(res.SkippedNoTTY) == 0 {
+// warnUnasked lists the scripts and hooks that were skipped for want of a
+// terminal. They stay due, so an apply offers them again.
+func warnUnasked(gate *scripts.Gate) {
+	if len(gate.Unasked) == 0 {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "\n%s %d script(s) skipped (no terminal to confirm on):\n", color.YellowString("Warning:"), len(res.SkippedNoTTY))
-	for _, s := range res.SkippedNoTTY {
-		fmt.Fprintf(os.Stderr, "  - %s\n", s)
+	fmt.Fprintf(os.Stderr, "\n%s skipped without a terminal to confirm on:\n", color.YellowString("Warning:"))
+	for _, u := range gate.Unasked {
+		fmt.Fprintf(os.Stderr, "  - %s\n", u)
 	}
-	fmt.Fprintln(os.Stderr, "Use --force to run them, or --no-scripts to silence this warning.")
+	fmt.Fprintln(os.Stderr, "The next 'mate apply' offers them again. It runs them without asking with --force,\nand skips them without this warning with --no-scripts.")
 }
 
 func promptMissingPackages(cfg *config.Config, profileName string, sourcePaths []string, tmplCtx *template.Context, dryRun bool, autoConfirm bool, scope plan.Scope) error {
@@ -388,7 +388,7 @@ func installMissing(results []packages.SyncResult, cfg *config.Config, dryRun bo
 }
 
 // warnSkippedPackages reports package installs that could not be confirmed
-// because there was no terminal to prompt on, matching warnSkippedScripts.
+// because there was no terminal to prompt on, matching warnUnasked.
 func warnSkippedPackages(skipped []string) {
 	if len(skipped) == 0 {
 		return

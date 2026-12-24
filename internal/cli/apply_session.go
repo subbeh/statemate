@@ -51,8 +51,9 @@ type applySession struct {
 	// scripts may run by themselves in this scope. due also has the ones it leaves
 	// out, which stay pending for a full apply.
 	scripts, due scripts.Scripts
-	applier             *target.Applier
-	executor            *scripts.Executor
+	applier      *target.Applier
+	gate         *scripts.Gate
+	executor     *scripts.Executor
 
 	// result is nil until files are written.
 	result  *target.ApplyResult
@@ -71,7 +72,8 @@ func applyWith(cmd *cobra.Command, args []string, opts applyOptions) error {
 	if err != nil {
 		return err
 	}
-	return (&applySession{applyOptions: opts, env: env, scope: scope}).run()
+	gate := &scripts.Gate{DryRun: opts.dryRun, Force: opts.autoConfirm()}
+	return (&applySession{applyOptions: opts, env: env, scope: scope, gate: gate}).run()
 }
 
 // run goes through the phases of an apply. Every question about a file comes
@@ -102,6 +104,7 @@ func (s *applySession) run() error {
 			break
 		}
 	}
+	warnUnasked(s.gate)
 	err = errors.Join(err, s.problems())
 	s.printSummary(err != nil)
 	return err
@@ -283,8 +286,7 @@ func (s *applySession) leftOut(c *target.Change) bool {
 }
 
 func (s *applySession) runBeforeScripts() error {
-	s.executor = scripts.NewExecutor(s.db, s.env.TmplCtx, s.dryRun).
-		WithConfirmation(s.autoConfirm(), s.noScripts).
+	s.executor = scripts.NewExecutor(s.db, s.env.TmplCtx, s.gate).
 		WithChangedSources(changedSources(s.pending.Changes))
 
 	ran, err := s.runScripts(scripts.TimingBefore)
@@ -343,12 +345,8 @@ func (s *applySession) runScripts(timing scripts.Timing) (bool, error) {
 	if s.dryRun {
 		fmt.Println(bold(fmt.Sprintf("Running %s scripts...", timing)))
 	}
-	res, err := s.executor.Execute(due)
-	if err != nil {
-		return true, err
-	}
-	warnSkippedScripts(res)
-	return true, nil
+	_, err := s.executor.Execute(due)
+	return true, err
 }
 
 // writeFiles writes the files and removes the orphans after them, so the hooks
@@ -404,10 +402,7 @@ func (s *applySession) runHooks() error {
 		return err
 	}
 	runner := hooks.NewRunner(s.executor, s.env.TmplCtx, hooks.Options{
-		DryRun:       s.dryRun,
 		Verbose:      s.list,
-		Force:        s.autoConfirm(),
-		NoScripts:    s.noScripts,
 		ProfileChain: s.env.Chain,
 	})
 	res, err := runTriggeredHooks(runner, triggered, s.db, s.list || s.dryRun)

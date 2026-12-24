@@ -55,10 +55,10 @@ skipped with a warning. An #onchange script that was due but did not run stays
 pending, and the next full apply offers it again.
 
 Hooks run for the files this apply wrote, after packages and before #after
-scripts, and are confirmed the same way (without [s]kip). A failed hook does
-not stop the others, but the apply exits non-zero. A hook that did not run, or
-failed, stays pending and is offered again on the next apply; [n]o settles it.
-See 'mate hooks'.
+scripts, and are confirmed the same way. A failed hook does not stop the
+others, but the apply exits non-zero. A hook that did not run, or failed, stays
+pending and is offered again on the next apply; [s]kip settles it. See
+'mate hooks'.
 
 Any other step that fails stops the apply. The files written until then stay,
 their hooks stay pending, and the next apply goes on from there.

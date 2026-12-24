@@ -3,6 +3,7 @@ package source
 import (
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 type Entry struct {
@@ -62,7 +63,7 @@ func (t *Tree) HasConflicts() bool {
 func (t *Tree) FilterByProfile(profileChain []string) *Tree {
 	filtered := &Tree{}
 	for _, e := range t.Entries {
-		if e.Attrs.Profile == "" || profileMatches(e.Attrs.Profile, profileChain) {
+		if e.Attrs.Profile == "" || slices.Contains(profileChain, e.Attrs.Profile) {
 			filtered.Entries = append(filtered.Entries, e)
 		}
 	}
@@ -72,15 +73,6 @@ func (t *Tree) FilterByProfile(profileChain []string) *Tree {
 	// conflicts are recomputed against the entries that survived filtering.
 	filtered.CheckConflicts()
 	return filtered
-}
-
-func profileMatches(target string, chain []string) bool {
-	for _, p := range chain {
-		if p == target {
-			return true
-		}
-	}
-	return false
 }
 
 func (t *Tree) Files() []*Entry {

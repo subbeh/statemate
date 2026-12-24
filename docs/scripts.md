@@ -216,7 +216,8 @@ For unattended runs:
 | `--no-scripts` | Skip all scripts silently |
 | `--noconfirm` | Apply without listing the file changes and asking first (implied by `--force`) |
 
-Without a terminal to prompt on, scripts are **skipped with a warning**. Automated
+Without a terminal to prompt on, scripts are **skipped with a warning**, which lists
+them at the end of the apply together with the skipped [hooks](hooks.md). Automated
 runs must pass `--force` or `--no-scripts` explicitly.
 
 ## Execution
