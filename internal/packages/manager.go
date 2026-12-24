@@ -145,6 +145,8 @@ func GetManager(name string, aurHelper string) (Manager, error) {
 		return NewUVManager(), nil
 	case "npm":
 		return NewNPMManager(), nil
+	case "cargo":
+		return NewCargoManager(), nil
 	default:
 		return nil, fmt.Errorf("unknown package manager: %s", name)
 	}
@@ -157,6 +159,7 @@ func GetAvailableManagersWithHelper(aurHelper string) []Manager {
 		NewAURManager(aurHelper),
 		NewUVManager(),
 		NewNPMManager(),
+		NewCargoManager(),
 	}
 
 	var available []Manager

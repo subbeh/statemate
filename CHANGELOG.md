@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `cargo` is a package manager: `- workmux: cargo` installs a Rust CLI tool with `cargo install`. `mate packages apply --prune` now also offers to remove the cargo tools you have not declared, and with `-y` removes them without asking
+
 ### Changed
 - When secret references are wrong, such as a field that is not in the vault, `mate apply` and `mate secrets update` cache the secrets they did find, name every wrong reference and fail. They saved nothing and named only the first. `mate secrets update` no longer asks whether to continue with the cached secrets
 - `mate status`, `mate diff` and `mate apply <path>` list every secret that is missing from the cache, not only the first. `mate apply <path>` also stops, before it writes anything, for one that only a hook needs. The hook used to fail after the files were written
