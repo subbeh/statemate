@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -116,68 +115,31 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 		if a.dryRun {
 			// Only an empty directory is worth reporting: the rest come along with
 			// the files inside them, which are listed separately.
-			if _, err := os.Stat(dir.TargetPath); os.IsNotExist(err) && emptyDirs[dir.TargetPath] {
+			if _, err := statDir(dir.TargetPath); os.IsNotExist(err) && emptyDirs[dir.TargetPath] {
 				fmt.Printf("%s %s\n", StatusNew.Marker(), dir.TargetPath)
 				result.Applied++
 			}
 			continue
 		}
-		dirMode := os.FileMode(0755)
-		if dir.Attrs.Perm != 0 {
-			dirMode = os.FileMode(dir.Attrs.Perm)
-		}
 
+		info, err := statDir(dir.TargetPath)
+		if isPermissionDenied(err) && !a.force {
+			result.Unreadable = append(result.Unreadable, dir.TargetPath)
+			continue
+		}
 		// An existing directory needs no work unless an attribute it does not
 		// already satisfy asks for it. This matters most for mapped roots like
 		// etc#owner-r:root: /etc -- creating them is a no-op, and reapplying
 		// attributes that already hold would prompt for sudo on every apply.
-		created := false
-		if info, err := os.Stat(dir.TargetPath); err == nil && info.IsDir() {
-			if dirAttrsMatch(info, dir.Attrs) {
-				continue
-			}
-		} else if os.IsNotExist(err) && emptyDirs[dir.TargetPath] {
-			// Creating this is the whole point of the entry, so it counts towards
-			// the summary -- as it already does under --dry-run.
-			created = true
-		}
-
-		// Directories outside the user's writable tree (e.g. a source mapping
-		// etc: /etc) need elevated access, the same way applyFile handles the
-		// parent directories of individual files.
-		if needsSudo(dir.TargetPath) {
-			if err := sudoMkdir(dir.TargetPath, os.FileMode(dir.Attrs.Perm)); err != nil {
-				return nil, fmt.Errorf("creating directory %s: %w", dir.TargetPath, err)
-			}
-			if dir.Attrs.Owner != "" || dir.Attrs.Group != "" {
-				if err := sudoChown(dir.TargetPath, dir.Attrs.Owner, dir.Attrs.Group); err != nil {
-					return nil, fmt.Errorf("setting ownership on %s: %w", dir.TargetPath, err)
-				}
-			}
-			if created {
-				slog.Info("wrote", "target", dir.TargetPath, "status", StatusNew)
-				if a.list {
-					fmt.Printf("%s %s\n", StatusNew.Marker(), dir.TargetPath)
-				}
-				result.Applied++
-			}
+		if err == nil && info.IsDir() && dirAttrsMatch(info, dir.Attrs) {
 			continue
 		}
-
-		if err := os.MkdirAll(dir.TargetPath, dirMode); err != nil {
+		if err := makeDir(dir); err != nil {
 			return nil, fmt.Errorf("creating directory %s: %w", dir.TargetPath, err)
 		}
-		if dir.Attrs.Perm != 0 {
-			if err := os.Chmod(dir.TargetPath, dirMode); err != nil {
-				return nil, fmt.Errorf("setting permissions on %s: %w", dir.TargetPath, err)
-			}
-		}
-		if dir.Attrs.Owner != "" || dir.Attrs.Group != "" {
-			if err := chownFile(dir.TargetPath, dir.Attrs.Owner, dir.Attrs.Group); err != nil {
-				return nil, fmt.Errorf("setting ownership on %s: %w", dir.TargetPath, err)
-			}
-		}
-		if created {
+		// Creating an empty directory is the whole point of its entry, so it counts
+		// towards the summary -- as it already does under --dry-run.
+		if os.IsNotExist(err) && emptyDirs[dir.TargetPath] {
 			slog.Info("wrote", "target", dir.TargetPath, "status", StatusNew)
 			if a.list {
 				fmt.Printf("%s %s\n", StatusNew.Marker(), dir.TargetPath)
@@ -200,7 +162,7 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 		case StatusStateOnly:
 			// Content matches target, just need to update state DB
 			if !a.dryRun {
-				if err := a.recordState(entry, change.NewHash); err != nil {
+				if err := saveRecord(entry, change.NewHash, change.applyHash, a.db); err != nil {
 					return nil, fmt.Errorf("recording state for %s: %w", entry.SourcePath, err)
 				}
 			}
@@ -283,92 +245,17 @@ func (a *Applier) Apply(tree *source.Tree) (*ApplyResult, error) {
 
 func (a *Applier) applyFile(entry *source.Entry, sourceHash string) error {
 	if entry.Attrs.Symlink {
-		if err := createSymlink(entry); err != nil {
+		if err := writeLink(entry, sourceHash, a.db); err != nil {
 			return fmt.Errorf("creating symlink: %w", err)
 		}
-		return a.db.SaveFile(&state.FileEntry{
-			SourcePath:  entry.SourcePath,
-			TargetPath:  entry.TargetPath,
-			SourceHash:  sourceHash,
-			AppliedHash: sourceHash,
-			Mode:        0777,
-		})
-	}
-
-	useSudo := needsSudo(entry.TargetPath)
-
-	if useSudo {
-		if err := sudoMkdir(filepath.Dir(entry.TargetPath), 0); err != nil {
-			return err
-		}
-	} else {
-		if err := os.MkdirAll(filepath.Dir(entry.TargetPath), 0755); err != nil {
-			return err
-		}
-	}
-
-	mode := entry.Mode.Perm()
-	if entry.Attrs.Perm != 0 {
-		mode = os.FileMode(entry.Attrs.Perm)
+		return nil
 	}
 
 	content, err := render(entry, a.tmplCtx, a.enc)
 	if err != nil {
 		return err
 	}
-
-	// Remove existing symlink if target should be a regular file
-	if info, err := os.Lstat(entry.TargetPath); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 && !entry.Attrs.Symlink {
-			if useSudo {
-				if err := SudoRemove(entry.TargetPath); err != nil {
-					return fmt.Errorf("removing symlink: %w", err)
-				}
-			} else {
-				if err := os.Remove(entry.TargetPath); err != nil {
-					return fmt.Errorf("removing symlink: %w", err)
-				}
-			}
-		}
-	}
-
-	if useSudo {
-		if err := sudoWriteFile(entry.TargetPath, content, mode); err != nil {
-			return err
-		}
-	} else {
-		if err := os.WriteFile(entry.TargetPath, content, mode); err != nil {
-			return err
-		}
-		if err := os.Chmod(entry.TargetPath, mode); err != nil {
-			return err
-		}
-	}
-
-	if entry.Attrs.Owner != "" || entry.Attrs.Group != "" {
-		if useSudo {
-			if err := sudoChown(entry.TargetPath, entry.Attrs.Owner, entry.Attrs.Group); err != nil {
-				return fmt.Errorf("setting ownership: %w", err)
-			}
-		} else {
-			if err := chownFile(entry.TargetPath, entry.Attrs.Owner, entry.Attrs.Group); err != nil {
-				return fmt.Errorf("setting ownership: %w", err)
-			}
-		}
-	}
-
-	targetHash, err := hashTarget(entry.TargetPath)
-	if err != nil {
-		return err
-	}
-
-	return a.db.SaveFile(&state.FileEntry{
-		SourcePath:  entry.SourcePath,
-		TargetPath:  entry.TargetPath,
-		SourceHash:  sourceHash,
-		AppliedHash: targetHash,
-		Mode:        mode,
-	})
+	return writeFile(entry, content, sourceHash, a.db)
 }
 
 // dirAttrsMatch reports whether an existing directory already has the mode and
@@ -470,6 +357,7 @@ func (a *Applier) importFile(entry *source.Entry) error {
 	if err != nil {
 		return fmt.Errorf("reading target: %w", err)
 	}
+	targetHash := state.HashBytes(content)
 
 	if entry.Attrs.Encrypted {
 		// Writing the target back unencrypted would put plaintext into the repo
@@ -488,96 +376,7 @@ func (a *Applier) importFile(entry *source.Entry) error {
 	}
 	slog.Info("source", "action", "import", "path", entry.SourcePath, "from", entry.TargetPath)
 
-	sourceHash, err := state.HashFile(entry.SourcePath)
-	if err != nil {
-		return err
-	}
-
-	targetHash, err := hashTarget(entry.TargetPath)
-	if err != nil {
-		return err
-	}
-
-	return a.db.SaveFile(&state.FileEntry{
-		SourcePath:  entry.SourcePath,
-		TargetPath:  entry.TargetPath,
-		SourceHash:  sourceHash,
-		AppliedHash: targetHash,
-		Mode:        entry.Mode.Perm(),
-	})
-}
-
-// readTarget reads a deployed file, falling back to elevated access when it is
-// unreadable as the invoking user -- the same reason hashTarget does.
-func readTarget(path string) ([]byte, error) {
-	content, err := os.ReadFile(path)
-	if err == nil {
-		return content, nil
-	}
-	if !isPermissionDenied(err) {
-		return nil, err
-	}
-
-	content, sudoErr := sudoReadFile(path)
-	if sudoErr != nil {
-		// Report the original permission error, which is the actionable one.
-		return nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	return content, nil
-}
-
-// hashTarget hashes a deployed file, falling back to elevated access when it is
-// unreadable as the invoking user.
-//
-// Files written via sudo -- root-owned, or mode 0600 like a secret -- generally
-// cannot be read back by the user who ran mate, so recording state after
-// applying them would fail on the hash rather than the write.
-func hashTarget(path string) (string, error) {
-	hash, err := state.HashFile(path)
-	if err == nil {
-		return hash, nil
-	}
-	if !isPermissionDenied(err) {
-		return "", err
-	}
-
-	hash, sudoErr := sudoHashFile(path)
-	if sudoErr != nil {
-		// Report the original permission error, which is the actionable one.
-		return "", fmt.Errorf("reading %s: %w", path, err)
-	}
-	return hash, nil
-}
-
-func (a *Applier) recordState(entry *source.Entry, sourceHash string) error {
-	if entry.Attrs.Symlink {
-		// The target is already the same link, and hashing it would follow it.
-		return a.db.SaveFile(&state.FileEntry{
-			SourcePath:  entry.SourcePath,
-			TargetPath:  entry.TargetPath,
-			SourceHash:  sourceHash,
-			AppliedHash: sourceHash,
-			Mode:        0777,
-		})
-	}
-
-	targetHash, err := hashTarget(entry.TargetPath)
-	if err != nil {
-		return err
-	}
-
-	mode := entry.Mode.Perm()
-	if entry.Attrs.Perm != 0 {
-		mode = os.FileMode(entry.Attrs.Perm)
-	}
-
-	return a.db.SaveFile(&state.FileEntry{
-		SourcePath:  entry.SourcePath,
-		TargetPath:  entry.TargetPath,
-		SourceHash:  sourceHash,
-		AppliedHash: targetHash,
-		Mode:        mode,
-	})
+	return saveRecord(entry, state.HashBytes(content), targetHash, a.db)
 }
 
 func (a *Applier) printChange(change *Change) {

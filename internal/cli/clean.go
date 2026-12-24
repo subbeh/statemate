@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -128,21 +127,12 @@ func runClean(cmd *cobra.Command, args []string) error {
 // removeOrphan deletes an orphaned target and its record, and returns the
 // change that triggers its hooks.
 func removeOrphan(db *state.DB, path string, sourcePaths []string) (hooks.Change, error) {
-	if err := os.Remove(path); err != nil {
-		if !os.IsPermission(err) {
-			return hooks.Change{}, fmt.Errorf("removing %s: %w", path, err)
-		}
-		if err := target.SudoRemove(path); err != nil {
-			return hooks.Change{}, fmt.Errorf("removing %s: %w", path, err)
-		}
-	}
-
 	// Look up the source before the record goes, so the orphan still
 	// triggers hooks declared in the source it came from.
 	change := orphanChange(db, path, sourcePaths)
 
-	if err := db.DeleteFile(path); err != nil {
-		return hooks.Change{}, fmt.Errorf("removing %s from database: %w", path, err)
+	if err := target.Remove(path, db); err != nil {
+		return hooks.Change{}, fmt.Errorf("removing %s: %w", path, err)
 	}
 
 	slog.Info("removed", "target", path)

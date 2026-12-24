@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
+
 ### Fixed
+- One file you cannot read no longer stops `mate status`, `mate diff` and `mate apply` with only `exit status 1`. Status counts it as skipped; an apply that is refused sudo leaves it alone and fails at the end, naming it
+- `mate apply --force` works for a file in a directory you cannot read when sudo asks for the password every time. The file was written, but the apply then failed reading it back
+- Orphaned `#link` targets that point nowhere are listed by `mate status` and removed by `mate clean`
 - `mate apply` no longer overwrites a target it cannot read without saying so. It asks for sudo before listing the changes, so such a target is listed and confirmed like any other. If sudo is refused, the target is left alone and the apply fails, naming it; `--force` still overwrites it
 - Writing a file with sudo no longer changes the mode of the directory it goes in: deploying to `/root` turned a `0700` `/root` into `0755`. Directories with only an `#owner` or `#group` attribute keep their mode too
 - An invalid `mode:` under `generate:`, or an invalid `perm:` in a `.mate.yaml`, is now an error. It was ignored, so a file with `mode: 0o600` was written as `0644`. If you used such a mode, write it as `600`: the next `mate apply` corrects files already deployed

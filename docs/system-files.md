@@ -72,11 +72,10 @@ the `targets:` mapping yourself first.
 
 ## How sudo is used
 
-statemate does not run as root. For each target it checks whether you can write
-to the path, or to its nearest existing parent, and uses `sudo` only where you
-cannot. The first write that needs sudo asks for your password, and sudo's
-credential cache covers the rest of the run, so with a normal sudo setup you are
-asked once per apply.
+statemate does not run as root. It does every step as you, and repeats a step
+with `sudo` only when permission is denied. The first one that needs sudo asks for
+your password, and sudo's credential cache covers the rest of the run, so with a
+normal sudo setup you are asked once per apply.
 
 - **Existing directories are left alone** unless they carry a `#perm`, `#owner` or
   `#group` attribute that differs from what is on disk. Mapping `/etc` never

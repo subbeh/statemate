@@ -5,7 +5,6 @@ package plan
 import (
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/encrypt"
@@ -240,7 +239,7 @@ func (p *Plan) Orphans() ([]string, error) {
 	var orphans []string
 	for _, m := range managed {
 		if !current[m.TargetPath] {
-			if _, err := os.Stat(m.TargetPath); err == nil {
+			if target.Exists(m.TargetPath) {
 				orphans = append(orphans, m.TargetPath)
 			}
 		}
