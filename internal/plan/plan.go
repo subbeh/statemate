@@ -81,7 +81,7 @@ func FromConfig(cfg *config.Config, profileName string) (*Env, error) {
 	if e.Enc, err = cfg.Encryptor(); err != nil {
 		return nil, fmt.Errorf("invalid encryption config: %w", err)
 	}
-	if mgr, err := secrets.NewManager(e.Enc, cfg.SecretsCache); err == nil {
+	if mgr, err := secrets.NewManager(e.Enc, cfg.SecretsCache, cfg.KeePassXC); err == nil {
 		e.Secrets = mgr
 	}
 

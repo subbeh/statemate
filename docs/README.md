@@ -24,7 +24,7 @@ makes it so.
 - **One repository, many machines.** Auto-detected profiles pick sources, files,
   variables, and packages per machine.
 - **Templates and secrets.** Go templates with sprig, age or gpg encryption, and
-  references to Bitwarden or another password manager, cached locally.
+  references to Bitwarden, 1Password, KeePassXC or another password manager, cached locally.
 - **Packages.** Homebrew, pacman, the AUR, apt, and dnf, declared next to the config
   they belong to.
 - **Scripts and hooks.** Run setup once, on a schedule, or when particular files

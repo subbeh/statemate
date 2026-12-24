@@ -13,7 +13,7 @@ The repository config may be YAML or TOML: `mate.yaml`, `mate.yml` and
 source. The local config is YAML only: `config.yaml`, or `config.yml`. The
 **directory containing the config file is the source directory**, and relative
 paths in `sources`, `var_files` and `include` resolve against it. Other paths,
-such as `age.identity` and `secrets_cache`, should be absolute or start with
+such as `age.identity`, `keepassxc.database` and `secrets_cache`, should be absolute or start with
 `~/`.
 
 Unknown keys are ignored without a warning, so a misspelt key simply has no
@@ -87,6 +87,7 @@ secrets_cache: "~/.local/state/statemate/secrets.age"
 | `age` | map | Encryption with age — see [age](#age) |
 | `gpg` | map | Encryption with gpg — see [gpg](#gpg) |
 | `encrypt_with` | string | `age` or `gpg`: which one encrypts when both have recipients — see [gpg](#gpg) |
+| `keepassxc` | map | The KeePassXC database — see [keepassxc](#keepassxc) |
 | `variables` | map | Values available to templates as `.Vars`. Values may be templates — see [variables](#variables) |
 | `var_files` | list | YAML/TOML files to load variables from |
 | `packages` | map | Packages to install — see [Packages](packages.md) |
@@ -145,6 +146,17 @@ encrypt_with: gpg
 
 See [Using gpg instead](encryption.md#using-gpg-instead).
 
+### `keepassxc`
+
+```yaml
+keepassxc:
+  database: ~/Passwords.kdbx
+  key_file: ~/.config/keepassxc/my.key
+```
+
+`database` is the file that [`keepassxc`](secrets.md#keepassxc) references read.
+`key_file` is only for a database that needs one next to its password.
+
 ### `variables`
 
 A variable's value may be a template, which is how a value comes from a shell
@@ -161,7 +173,7 @@ Quote the value: an unquoted `{` starts a YAML map. Any string containing `{{` i
 rendered, including list items and nested keys, and so are the values from
 `include`, `var_files` and profile `variables`. All the
 [template functions](templates.md#functions) and variables such as `.OS` and
-`.Hostname` are available, except `bitwarden` and `secret`. `.Vars` holds the unrendered
+`.Hostname` are available, except the [secret](secrets.md) functions. `.Vars` holds the unrendered
 values, so one templated variable cannot use another's result.
 
 Variables render whenever templates do, which is most commands, so keep commands
@@ -214,8 +226,8 @@ machine does not have are skipped with a note.
 | `perm` | Octal mode, `600` by default |
 | `profile` | Only write it under this profile, or one that extends it |
 
-The templates see what [every template](templates.md) does, but `bitwarden` and
-`secret` read the vault directly instead of the secrets cache, which is encrypted with
+The templates see what [every template](templates.md) does, but the [secret](secrets.md)
+functions read the vault directly instead of the secrets cache, which is encrypted with
 the age key that may be the very file being written. If nobody is logged in to
 Bitwarden, `mate init` runs `bw login` first. `#enc` var_files and includes are
 skipped with a note while there is no age key to decrypt them.
@@ -397,8 +409,8 @@ editor: nvim
 looks for `mate.yaml` in the current directory.
 
 Only a subset of keys is honoured here: `sources`, `default_source`,
-`target_base`, `profile`, `editor`, `age`, `gpg`, `encrypt_with`, `variables`,
-`var_files`, `packages`, `profiles`, `diff_tool`, `hooks`, `log_file` and
+`target_base`, `profile`, `editor`, `age`, `gpg`, `encrypt_with`, `keepassxc`,
+`variables`, `var_files`, `packages`, `profiles`, `diff_tool`, `hooks`, `log_file` and
 `log_level`. Others, including `include`, `ignore`, `aur_helper` and
 `secrets_cache`, are ignored.
 
@@ -490,7 +502,7 @@ include:
 Included packages count as this source's packages. Included variables apply to
 every template while the source is active, this `.mate.yaml` included, and win
 over profile variables of the same name. While statemate reads the `include` list,
-variables from the include are still unset and `bitwarden` and `secret` return an
+variables from the include are still unset and the [secret](secrets.md) functions return an
 empty string, so a template that loops over an included variable must tolerate it being
 empty. `#enc` is not supported here. An included file inside the source is
 deployed like any other file unless it is listed under `ignore`.

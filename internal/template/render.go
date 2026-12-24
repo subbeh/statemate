@@ -112,6 +112,12 @@ func mateFuncs(ctx *Context) template.FuncMap {
 		"secret": func(command string) (string, error) {
 			return secret("command", command, "", "")
 		},
+		"onepassword": func(ref string) (string, error) {
+			return secret("onepassword", ref, "", "")
+		},
+		"keepassxc": func(entry, attribute string) (string, error) {
+			return secret("keepassxc", entry, "attribute", attribute)
+		},
 		"indent": util.IndentLines,
 	}
 }
