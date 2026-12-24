@@ -128,7 +128,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 // too, and returns whether each listed target was checked.
 func confirmApply(question string, changes []*target.Change, orphans []string, tmplCtx *template.Context, enc *encrypt.AgeEncryptor, diffTool string) (bool, map[string]bool, error) {
 	for {
-		fmt.Printf("\n%s [Y/n/d/s] ", question)
+		fmt.Printf("\n%s [Y]es / [n]o / [d]iff / [s]elect: ", question)
 		key, err := util.ReadKey()
 		if err != nil {
 			fmt.Println()
