@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +22,8 @@ var testKey = CacheKey{Provider: "bitwarden", Item: "github", Type: "field", Fie
 
 type fakeProvider struct {
 	calls int
+	// without is an item that the vault does not have.
+	without string
 }
 
 func (f *fakeProvider) Name() string     { return "bitwarden" }
@@ -27,10 +31,15 @@ func (f *fakeProvider) Available() error { return nil }
 func (f *fakeProvider) Fetch(items []FetchItem) (map[string]string, error) {
 	f.calls++
 	out := make(map[string]string)
+	var err error
 	for _, it := range items {
+		if it.Key.Item == f.without {
+			err = errors.Join(err, fmt.Errorf("%s: not found", it.Key))
+			continue
+		}
 		out[it.Key.String()] = testSecret
 	}
-	return out, nil
+	return out, err
 }
 
 func newTestManager(t *testing.T, enc *encrypt.AgeEncryptor, cachePath string) (*Manager, *fakeProvider) {
@@ -190,7 +199,7 @@ func TestGetWithoutCacheReportsNotCached(t *testing.T) {
 
 	_, err := m.Get(key)
 	var notCached *NotCachedError
-	if !errors.As(err, &notCached) || notCached.Key != key.String() {
+	if !errors.As(err, &notCached) || !slices.Equal(notCached.Keys, []CacheKey{key}) {
 		t.Fatalf("expected NotCachedError for %s, got %v", key, err)
 	}
 }
@@ -211,5 +220,63 @@ func TestFetch_UnchangedLogsAtDebug(t *testing.T) {
 	}
 	if n := strings.Count(buf.String(), `msg="secrets fetched"`); n != 1 {
 		t.Errorf("info log has %d fetches, want 1 (the second changed nothing):\n%s", n, buf.String())
+	}
+}
+
+// One bad reference does not cost the secrets that were found, nor the value it
+// had before.
+func TestFetch_KeepsWhatItFound(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "secrets.age")
+	enc := identityCommandEncryptor(t)
+	m, fp := newTestManager(t, enc, cachePath)
+	old, found := testKey, CacheKey{Provider: "bitwarden", Item: "new", Type: "field", Field: "f"}
+	if _, err := m.Fetch([]FetchItem{{Key: old}}); err != nil {
+		t.Fatal(err)
+	}
+
+	fp.without = old.Item
+	res, err := m.Fetch([]FetchItem{{Key: old}, {Key: found}})
+	if err == nil || !strings.Contains(err.Error(), "could not fetch 1 of 2 secrets") || !strings.Contains(err.Error(), old.String()) {
+		t.Errorf("err = %v, want it to name %s", err, old)
+	}
+	if res == nil || res.Total != 1 {
+		t.Errorf("result = %+v, want 1 fetched", res)
+	}
+	m, _ = newTestManager(t, enc, cachePath)
+	if missing, err := m.Missing([]FetchItem{{Key: old}, {Key: found}}); err != nil || len(missing) != 0 {
+		t.Errorf("missing = %v, %v, want both cached", missing, err)
+	}
+}
+
+// A cache for another key says so, and only a fetch that found something replaces it.
+func TestUnreadableCache(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "secrets.age")
+	items := []FetchItem{{Key: testKey}}
+	m, _ := newTestManager(t, identityCommandEncryptor(t), cachePath)
+	if _, err := m.Fetch(items); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m, fp := newTestManager(t, identityCommandEncryptor(t), cachePath)
+	if missing, err := m.Missing(items); !errors.Is(err, ErrUnreadableCache) || len(missing) != 1 {
+		t.Errorf("missing = %v, %v, want all of them and ErrUnreadableCache", missing, err)
+	}
+	fp.without = testKey.Item
+	if _, err := m.Fetch(items); err == nil {
+		t.Error("a fetch that finds nothing should fail")
+	}
+	if after, _ := os.ReadFile(cachePath); !bytes.Equal(before, after) {
+		t.Error("a fetch that found nothing replaced the cache")
+	}
+	fp.without = ""
+	if _, err := m.Fetch(items); err != nil {
+		t.Fatal(err)
+	}
+	if missing, err := m.Missing(items); err != nil || len(missing) != 0 {
+		t.Errorf("missing = %v, %v after the fetch", missing, err)
 	}
 }

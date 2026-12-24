@@ -155,7 +155,8 @@ attribute in their filename.
 `mate apply` runs these phases:
 
 1. Load and validate the config, including the [hooks](hooks.md) in `mate.yaml`
-2. Fetch missing [secrets](secrets.md) (skipped for a path scope)
+2. Fetch missing [secrets](secrets.md). A path scope never does: it stops before
+   step 5 when one it needs is missing
 3. Scan sources, filter by profile, and refuse if two files claim one target
 4. Narrow to any `--source` or path scope, and validate the hooks declared in
    sources

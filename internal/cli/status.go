@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -100,21 +101,12 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	var pendingSecrets int
-	{
-		if mgr := env.Secrets; mgr != nil {
-			items := referencedSecrets(env, sourcePaths)
-			var cached map[string]*secrets.CachedValue
-			if len(items) > 0 {
-				cached = mgr.ListCached()
-			}
-			for _, item := range items {
-				if cached == nil {
-					pendingSecrets++
-				} else if _, ok := cached[item.Key.String()]; !ok {
-					pendingSecrets++
-				}
-			}
+	if env.Secrets != nil {
+		missing, err := env.Secrets.Missing(env.References(plan.Scope{}).Items)
+		if err != nil && !errors.Is(err, secrets.ErrUnreadableCache) {
+			return err
 		}
+		pendingSecrets = len(missing)
 	}
 
 	// Missing packages are informational only -- a package manager being

@@ -126,8 +126,14 @@ that does not parse.
 ### `secrets not configured (run 'mate secrets update')` / `secret not cached`
 
 A template uses `bitwarden`, and the cache does not have the value yet. The error
-names the secret as `bitwarden:<item>:<type>:<field>`. Run `mate secrets update`. `mate apply` fetches missing secrets itself, but `mate
-eval`, `status` and `diff` only read the cache.
+names the secret as `bitwarden:<item>:<type>:<field>`, or lists several. Run
+`mate secrets update`. `mate apply` fetches missing secrets itself, but `mate
+eval`, `status`, `diff` and `mate apply <path>` only read the cache.
+
+### `the secrets cache cannot be read`
+
+The cache is damaged, or encrypted to another age identity than the one
+configured now. `mate secrets update` fetches every secret again and replaces it.
 
 ### `not logged in to Bitwarden. Run: bw login`
 

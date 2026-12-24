@@ -41,15 +41,17 @@ func (b *BitwardenProvider) Fetch(items []FetchItem) (map[string]string, error) 
 	}
 
 	results := make(map[string]string)
+	var failed []error
 	for _, item := range items {
 		value, err := b.extractValue(item, b.items)
 		if err != nil {
-			return nil, fmt.Errorf("extracting %s: %w", item.Key.String(), err)
+			failed = append(failed, fmt.Errorf("%s: %w", item.Key, err))
+			continue
 		}
 		results[item.Key.String()] = value
 	}
 
-	return results, nil
+	return results, errors.Join(failed...)
 }
 
 func (b *BitwardenProvider) loadItems() error {

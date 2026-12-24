@@ -4,12 +4,15 @@ Update the secrets cache from providers
 
 ## Synopsis
 
-Find every secret reference in templates, fetch the values from Bitwarden, and
-store them in the encrypted cache.
+Find every secret reference in templates, scripts and hooks, fetch the values
+from Bitwarden, and store them in the encrypted cache.
 
 Every reference is fetched again, not only missing ones. With a pattern, only
 the item with exactly that name is fetched, or every item whose name starts
 with a prefix ending in '*'.
+
+When some references are not in the vault, the command names them all and fails.
+The other secrets are cached, and a failed one keeps the value it had.
 
 Needs the bw CLI, logged in, and an age identity to encrypt the cache with. A
 locked vault is unlocked for you.

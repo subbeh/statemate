@@ -1,10 +1,10 @@
 # mate secrets list
 
-List secrets referenced in templates and cache status
+List referenced secrets and cache status
 
 ## Synopsis
 
-List every secret reference found in templates, with whether the cache holds it.
+List every secret reference found in templates, scripts and hooks, with whether the cache holds it.
 
 ```
 mate secrets list [flags]
