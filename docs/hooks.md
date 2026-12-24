@@ -201,15 +201,18 @@ Run hook keyd (2 files)?
   - sudo systemctl daemon-reload
   - script keyd-restart.sh
   - notify-send "keyd reloaded (2 files)"
-[Y]es / [n]o / [a]ll / [q]uit:
+[Y]es / [n]o / [s]kip (mark as done) / [a]ll / [q]uit:
 ```
 
 - Enter answers `[Y]es`.
+- `[n]o` leaves the hook [pending](#pending-hooks), so the next `mate apply` asks
+  again. `[s]kip` settles it without running it.
 - `[a]ll` confirms the remaining hooks and the `#after` scripts that follow.
 - `[q]uit` stops the remaining hooks and `#after` scripts. The files are already
   written.
 - `--force` confirms without asking. `--no-scripts` skips hooks too.
-- Without a terminal, hooks are skipped with a warning.
+- Without a terminal, hooks are skipped. One warning at the end lists them and the
+  scripts that were skipped.
 - A hook with `confirm: false` runs without asking, even without a terminal.
   `mate hooks list` shows it as `noconfirm`. `--no-scripts` still skips it.
 
@@ -217,17 +220,17 @@ Run hook keyd (2 files)?
 
 Once the files are written they are unchanged, so a hook would not trigger again
 on its own. `mate apply` therefore records a triggered hook as pending as soon as
-its files are written, and keeps it pending until it runs. A pending hook:
+its files are written, and keeps it pending until it runs or you answer `[s]kip`.
+A pending hook:
 
 - is offered again on the next `mate apply`, even when no file changed, with the
   files from both runs in `.Files`
 - is listed under "Pending hooks" by `mate status`
 - is settled by running it with `mate hooks run <name>`
 
-A hook stays pending when the apply was stopped before it ran (`[q]uit`, Ctrl-C,
-a package prompt quit), when it was skipped for want of a terminal or by
-`--no-scripts`, and when it failed. Answering `[n]o` settles it: declining is not
-remembered, so run it later with `mate hooks run <name>`.
+A hook stays pending when you answer `[n]o`, when the apply was stopped before it
+ran (`[q]uit`, Ctrl-C, a package prompt quit), when it was skipped for want of a
+terminal or by `--no-scripts`, and when it failed.
 
 `mate delete`, `mate clean` and `mate rename` record the hooks they trigger in the
 same way, and the next `mate apply` offers the ones that did not run. `mate delete`

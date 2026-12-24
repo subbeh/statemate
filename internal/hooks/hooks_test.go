@@ -130,14 +130,14 @@ func TestOwningSource(t *testing.T) {
 	}
 }
 
-func newRunner(t *testing.T, opts Options) (*Runner, *scripts.Executor) {
+func newRunner(t *testing.T, gate *scripts.Gate, opts Options) (*Runner, *scripts.Executor) {
 	t.Helper()
 	db, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	exec := scripts.NewExecutor(db, nil, opts.DryRun).WithConfirmation(opts.Force, opts.NoScripts)
+	exec := scripts.NewExecutor(db, nil, gate)
 	return NewRunner(exec, nil, opts), exec
 }
 
@@ -170,7 +170,7 @@ func TestRunStepsEnvAndFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runner, exec := newRunner(t, Options{Force: true})
+	runner, exec := newRunner(t, &scripts.Gate{Force: true}, Options{})
 	res, err := runner.Run(set.Trigger([]Change{{Path: "/etc/x"}}, nil))
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +196,7 @@ func TestRunStepsEnvAndFailure(t *testing.T) {
 	}
 }
 
-func TestRunNoScriptsAndNoTTY(t *testing.T) {
+func TestRunNoTTYAndDryRun(t *testing.T) {
 	cfg := &config.Config{Hooks: map[string]*config.Hook{"h": hook("*", config.HookStep{Run: "exit 1"})}}
 	set, err := Collect(cfg, nil, nil, nil)
 	if err != nil {
@@ -204,32 +204,28 @@ func TestRunNoScriptsAndNoTTY(t *testing.T) {
 	}
 	triggered := set.Trigger([]Change{{Path: "/x"}}, nil)
 
-	runner, _ := newRunner(t, Options{NoScripts: true})
+	orig := scripts.IsInteractive
+	scripts.IsInteractive = func() bool { return false }
+	t.Cleanup(func() { scripts.IsInteractive = orig })
+	gate := &scripts.Gate{}
+	runner, _ := newRunner(t, gate, Options{})
 	res, err := runner.Run(triggered)
-	if err != nil || res.Ran != 0 || len(res.Failed) != 0 {
-		t.Errorf("--no-scripts should skip hooks silently, got %+v, %v", res, err)
-	}
-
-	orig := isInteractive
-	isInteractive = func() bool { return false }
-	t.Cleanup(func() { isInteractive = orig })
-	runner, _ = newRunner(t, Options{})
-	res, err = runner.Run(triggered)
-	if err != nil || len(res.SkippedNoTTY) != 1 || len(res.Failed) != 0 {
+	if err != nil || len(gate.Unasked) != 1 || len(res.Failed) != 0 || len(res.Settled) != 0 {
 		t.Errorf("without a terminal hooks should be skipped, got %+v, %v", res, err)
 	}
 
 	// confirm: false needs no answer, so the hook runs without a terminal.
 	noConfirm := false
 	cfg.Hooks["h"].Confirm = &noConfirm
-	runner, _ = newRunner(t, Options{})
+	gate = &scripts.Gate{}
+	runner, _ = newRunner(t, gate, Options{})
 	res, err = runner.Run(triggered)
-	if err != nil || len(res.SkippedNoTTY) != 0 || len(res.Failed) != 1 {
+	if err != nil || len(gate.Unasked) != 0 || len(res.Failed) != 1 {
 		t.Errorf("confirm: false should run the hook without a terminal, got %+v, %v", res, err)
 	}
 	cfg.Hooks["h"].Confirm = nil
 
-	runner, _ = newRunner(t, Options{DryRun: true})
+	runner, _ = newRunner(t, &scripts.Gate{DryRun: true}, Options{})
 	res, err = runner.Run(triggered)
 	if err != nil || res.Ran != 1 || len(res.Failed) != 0 {
 		t.Errorf("dry run should report without running, got %+v, %v", res, err)

@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/term"
-
 	"github.com/fatih/color"
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/state"
@@ -115,15 +113,11 @@ func readHeader(path string, pattern *regexp.Regexp) (string, bool) {
 }
 
 type Executor struct {
+	// Gate decides whether a due script runs.
+	Gate *Gate
+
 	db      *state.DB
 	tmplCtx *template.Context
-	dryRun  bool
-
-	// force auto-confirms every script; noScripts skips them all silently.
-	force     bool
-	noScripts bool
-	// confirmAll is set once the user answers "all" at a prompt.
-	confirmAll bool
 	// changed names the sources with pending changes, used by #onchange scripts.
 	changed ChangedSources
 	// ranAsHook holds the paths of scripts a hook already ran in this
@@ -140,20 +134,8 @@ func (e *Executor) WithChangedSources(changed ChangedSources) *Executor {
 	return e
 }
 
-func NewExecutor(db *state.DB, tmplCtx *template.Context, dryRun bool) *Executor {
-	return &Executor{
-		db:      db,
-		tmplCtx: tmplCtx,
-		dryRun:  dryRun,
-	}
-}
-
-// WithConfirmation configures how scripts are confirmed before running.
-// force auto-confirms all scripts; noScripts skips them all.
-func (e *Executor) WithConfirmation(force, noScripts bool) *Executor {
-	e.force = force
-	e.noScripts = noScripts
-	return e
+func NewExecutor(db *state.DB, tmplCtx *template.Context, gate *Gate) *Executor {
+	return &Executor{Gate: gate, db: db, tmplCtx: tmplCtx}
 }
 
 type ExecuteResult struct {
@@ -161,20 +143,7 @@ type ExecuteResult struct {
 	Skipped  int
 	Failed   int
 	Errors   []error
-	// SkippedNoTTY lists scripts that were due but skipped because there was no
-	// terminal to prompt on. Callers surface this as a warning.
-	SkippedNoTTY []string
 }
-
-// scriptAction is the outcome of asking whether a script should run.
-type scriptAction int
-
-const (
-	actionRun scriptAction = iota
-	actionSkip     // skip for now; ask again next apply
-	actionSkipMark // skip and record as run, so it is never asked again
-	actionAbort
-)
 
 // canMarkSkipped reports whether a script's run can be recorded without
 // contradicting its frequency. An `always` script is explicitly opted into
@@ -188,105 +157,13 @@ func canMarkSkipped(script *Script) bool {
 	return false
 }
 
-// IsInteractive reports whether there is a terminal to confirm scripts on.
-func IsInteractive() bool {
-	return term.IsTerminal(int(os.Stdin.Fd()))
-}
-
 // describe renders a script's identity for prompts and listings.
 func describe(script *Script) string {
 	return fmt.Sprintf("%s (%s, %s)", script.Name, script.Timing, script.Frequency)
 }
 
-// confirm asks whether a single script should run, honouring force/confirmAll.
-func (e *Executor) confirm(script *Script) (scriptAction, error) {
-	if script.NoConfirm {
-		return actionRun, nil
-	}
-	var details []string
-	if script.Description != "" {
-		details = append(details, script.Description)
-	}
-	// [s]kip records the script as run without executing it, so it is not offered
-	// again while that record stands. Meaningless for `always` scripts, whose runs
-	// are never recorded, so the option is hidden for them.
-	return e.ask(describe(script), details, canMarkSkipped(script))
-}
-
-// Confirm asks whether to run something other than a scheduled script, such as a
-// hook. It shares the scripts' prompt and their [a]ll answer, so one "all"
-// covers hooks and after scripts alike. It reports false when declined, and an
-// error when the user quits.
-func (e *Executor) Confirm(title string, details []string) (bool, error) {
-	action, err := e.ask(title, details, false)
-	if err != nil {
-		return false, err
-	}
-	switch action {
-	case actionAbort:
-		return false, fmt.Errorf("aborted by user")
-	case actionRun:
-		return true, nil
-	}
-	return false, nil
-}
-
-// ask prompts with the standard script answers. markable offers [s]kip.
-func (e *Executor) ask(title string, details []string, markable bool) (scriptAction, error) {
-	if e.force || e.confirmAll {
-		return actionRun, nil
-	}
-
-	fmt.Printf("\nRun %s?\n", title)
-	for _, d := range details {
-		fmt.Printf("  %s\n", d)
-	}
-
-	prompt := "[Y]es / [n]o / [a]ll / [q]uit: "
-	if markable {
-		prompt = "[Y]es / [n]o / [s]kip (mark as done) / [a]ll / [q]uit: "
-	}
-
-	for {
-		fmt.Print(prompt)
-		key, err := util.ReadKey()
-		if err != nil {
-			// EOF or Ctrl-C with no answer -- treat as abort rather than assuming
-			// consent.
-			fmt.Println()
-			return actionAbort, nil
-		}
-
-		input := strings.ToLower(string(key))
-		fmt.Println(strings.TrimSpace(input))
-
-		switch input {
-		case "y", "\n": // Enter picks the default, yes
-			return actionRun, nil
-		case "n":
-			return actionSkip, nil
-		case "s":
-			if markable {
-				return actionSkipMark, nil
-			}
-		case "a":
-			e.confirmAll = true
-			return actionRun, nil
-		case "q":
-			return actionAbort, nil
-		}
-	}
-}
-
 func (e *Executor) Execute(scripts Scripts) (*ExecuteResult, error) {
 	result := &ExecuteResult{}
-
-	// --no-scripts skips everything silently and records nothing, so the scripts
-	// remain pending for a later interactive apply.
-	if e.noScripts {
-		result.Skipped = len(scripts)
-		return result, nil
-	}
 
 	for _, script := range scripts {
 		shouldRun, _, err := e.shouldRun(script)
@@ -304,47 +181,34 @@ func (e *Executor) Execute(scripts Scripts) (*ExecuteResult, error) {
 			continue
 		}
 
-		// Dry run reports what would happen without prompting -- there is nothing
-		// to consent to when nothing executes.
-		if e.dryRun {
-			fmt.Printf("  would run: %s\n", describe(script))
-			if script.Description != "" {
-				fmt.Printf("      %s\n", script.Description)
-			}
+		var details []string
+		if script.Description != "" {
+			details = []string{script.Description}
+		}
+		answer, err := e.Gate.Ask(Step{
+			Title:     describe(script),
+			Details:   details,
+			Preview:   details,
+			NoConfirm: script.NoConfirm,
+			Skippable: canMarkSkipped(script),
+		})
+		if err != nil {
+			return result, err
+		}
+		switch answer {
+		case Previewed:
 			result.Executed++
 			continue
-		}
-
-		// Without a terminal we cannot ask, so skip rather than run unreviewed
-		// code unattended. Callers warn about this. A #noconfirm script needs no
-		// answer, so it runs anyway.
-		if !e.force && !script.NoConfirm && !IsInteractive() {
-			result.SkippedNoTTY = append(result.SkippedNoTTY, describe(script))
+		case NotNow:
 			result.Skipped++
 			continue
-		}
-
-		action, err := e.confirm(script)
-		if err != nil {
-			return nil, err
-		}
-		switch action {
-		case actionSkip:
-			// Deliberately not recorded, so the script is offered again next apply.
-			result.Skipped++
-			continue
-		case actionSkipMark:
-			// Record without running, so it is treated as done and never offered
-			// again. 'mate scripts list' still shows it, and 'mate scripts run'
-			// can run it manually.
+		case MarkDone:
+			// 'mate scripts list' still shows it, and 'mate scripts run' can run it.
 			if err := e.recordRun(script); err != nil {
 				return nil, fmt.Errorf("recording skipped script: %w", err)
 			}
-			fmt.Printf("  marked as done without running: %s\n", script.Name)
 			result.Skipped++
 			continue
-		case actionAbort:
-			return result, fmt.Errorf("aborted by user")
 		}
 
 		if err := e.run(script); err != nil {
@@ -363,7 +227,7 @@ func (e *Executor) Execute(scripts Scripts) (*ExecuteResult, error) {
 }
 
 func (e *Executor) ExecuteOne(script *Script) error {
-	if e.dryRun {
+	if e.Gate.DryRun {
 		fmt.Printf("would run: %s\n", script.Path)
 		return nil
 	}
@@ -607,7 +471,7 @@ func (e *Executor) run(script *Script, extraEnv ...string) (err error) {
 }
 
 func (e *Executor) recordRun(script *Script) error {
-	if e.dryRun {
+	if e.Gate.DryRun {
 		return nil
 	}
 	if e.settled == nil {

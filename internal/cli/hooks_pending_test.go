@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/state"
 )
 
@@ -99,6 +100,55 @@ func TestApply_OnchangeScriptNotRunStaysPending(t *testing.T) {
 			}
 			if got := runs("early"); got != 1 {
 				t.Errorf("the #before script ran %d times in all, want 1", got)
+			}
+		})
+	}
+}
+
+// Scripts and hooks are asked about in the same way, and [n]o and [s]kip mean the
+// same for both.
+func TestApply_OneGateForScriptsAndHooks(t *testing.T) {
+	for _, tc := range []struct {
+		name, keys    string // nobody to ask without keys; the hook comes first
+		noScripts     bool
+		ran           bool
+		pending       bool
+		wantErr, warn bool
+	}{
+		{name: "no", keys: "n\nn\nn\n", pending: true},
+		{name: "skip", keys: "s\ns\nn\n"}, // the last one is an #always script
+		{name: "all", keys: "a", ran: true},
+		{name: "quit", keys: "q", pending: true, wantErr: true},
+		{name: "no terminal", pending: true, warn: true},
+		{name: "--no-scripts", keys: "a", noScripts: true, pending: true}, // would run if asked
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHookRepo(t, "sources: [app]\n")
+			writeFile(t, filepath.Join(r.dir, ".matescripts", "a.sh#onchange#after"), "#!/bin/sh\ntouch \"$MARKS/onchange\"\n", 0755)
+			orig := scripts.IsInteractive
+			scripts.IsInteractive = func() bool { return tc.keys != "" }
+			t.Cleanup(func() { scripts.IsInteractive = orig })
+			withStdin(t, tc.keys)
+
+			var err error
+			out := output(t, func() {
+				err = r.applyWith(t, nil, "", applyOptions{noConfirm: true, noScripts: tc.noScripts})
+			})
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("apply: %v\n%s", err, out)
+			}
+			if r.ran("app-own") != tc.ran || r.ran("onchange") != tc.ran {
+				t.Errorf("hook ran: %v, script ran: %v, want %v", r.ran("app-own"), r.ran("onchange"), tc.ran)
+			}
+			status := runStatusOutput(t)
+			for _, name := range []string{"app/own", "a.sh"} {
+				if strings.Contains(status, name) != tc.pending {
+					t.Errorf("%s pending: want %v\n%s", name, tc.pending, status)
+				}
+			}
+			_, warning, _ := strings.Cut(out, "Warning:")
+			if warned := strings.Contains(warning, "hook app/own") && strings.Contains(warning, "a.sh (after"); warned != tc.warn || strings.Count(out, "Warning:") > 1 {
+				t.Errorf("want one warning for both: %v\n%s", tc.warn, out)
 			}
 		})
 	}

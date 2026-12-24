@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/olekukonko/tablewriter"
@@ -181,7 +182,7 @@ func resolveFilterPath(filter string) (string, bool) {
 // active one -- the same rule as source.Tree.FilterByProfile. A nil chain means
 // no profile is active, in which case apply does not filter by profile at all.
 func isActiveForProfile(e *source.Entry, profileChain []string, activeSources map[string]bool, sourceDir string) bool {
-	if e.Attrs.Profile != "" && profileChain != nil && !matchesChain(e.Attrs.Profile, profileChain) {
+	if e.Attrs.Profile != "" && profileChain != nil && !slices.Contains(profileChain, e.Attrs.Profile) {
 		return false
 	}
 

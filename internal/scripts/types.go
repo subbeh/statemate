@@ -312,18 +312,9 @@ func (s Scripts) ByTags(tags []string) Scripts {
 func (s Scripts) ByProfile(profileChain []string) Scripts {
 	var result Scripts
 	for _, script := range s {
-		if script.Profile == "" || matchesProfile(script.Profile, profileChain) {
+		if script.Profile == "" || slices.Contains(profileChain, script.Profile) {
 			result = append(result, script)
 		}
 	}
 	return result
-}
-
-func matchesProfile(scriptProfile string, chain []string) bool {
-	for _, p := range chain {
-		if p == scriptProfile {
-			return true
-		}
-	}
-	return false
 }

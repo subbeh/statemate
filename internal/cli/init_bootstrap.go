@@ -191,7 +191,7 @@ func (b *bootstrap) runScripts(timing scripts.Timing) error {
 		return errNoTerminal
 	}
 
-	if _, err := scripts.NewExecutor(nil, b.env.TmplCtx, false).WithConfirmation(initYes, false).Execute(due); err != nil {
+	if _, err := scripts.NewExecutor(nil, b.env.TmplCtx, &scripts.Gate{Force: initYes}).Execute(due); err != nil {
 		return err
 	}
 	return b.load()
@@ -203,7 +203,7 @@ func (b *bootstrap) writeFiles() error {
 	}
 	wrote := false
 	for _, f := range b.env.Config.Init.Files {
-		if f.Profile != "" && !matchesChain(f.Profile, b.env.Chain) {
+		if f.Profile != "" && !slices.Contains(b.env.Chain, f.Profile) {
 			continue
 		}
 		ok, err := b.writeFile(f)
