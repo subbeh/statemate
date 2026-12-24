@@ -45,6 +45,7 @@ With no argument, lists every managed file. With an argument, filters the list:
 
 func init() {
 	rootCmd.AddCommand(managedCmd)
+	supportJSON(managedCmd)
 }
 
 func runManaged(cmd *cobra.Command, args []string) error {
@@ -80,6 +81,7 @@ func runManaged(cmd *cobra.Command, args []string) error {
 	}
 
 	var data [][]string
+	payload := []managedJSON{}
 	for _, e := range tree.Files() {
 		srcPath := filepath.Join(filepath.Base(e.SourceDir), e.RelPath)
 
@@ -88,6 +90,13 @@ func runManaged(cmd *cobra.Command, args []string) error {
 		}
 
 		active := isActiveForProfile(e, profileChain, activeSourceSet, cfg.SourceDir())
+		payload = append(payload, managedJSON{
+			Target:     e.TargetPath,
+			Source:     e.SourcePath,
+			SourceName: extractSourceDir(e),
+			Active:     active,
+			Attrs:      attrsPayload(e.Attrs),
+		})
 		destPath := util.ShortenPath(e.TargetPath)
 		attrs := formatAttrs(e.Attrs)
 
@@ -97,6 +106,10 @@ func runManaged(cmd *cobra.Command, args []string) error {
 		}
 
 		data = append(data, []string{destPath, srcPath, status, attrs})
+	}
+
+	if wantsJSON(cmd) {
+		return printJSON(payload)
 	}
 
 	table := tablewriter.NewTable(os.Stdout,
@@ -197,6 +210,23 @@ func isActiveForProfile(e *source.Entry, profileChain []string, activeSources ma
 	}
 
 	return false
+}
+
+func attrsPayload(a source.Attrs) attrsJSON {
+	perm := ""
+	if a.Perm != 0 {
+		perm = fmt.Sprintf("%04o", a.Perm)
+	}
+	return attrsJSON{
+		Profile: a.Profile,
+		Perm:    perm,
+		Owner:   a.Owner,
+		Group:   a.Group,
+		Enc:     a.Encrypted,
+		Tmpl:    a.Template,
+		Link:    a.Symlink,
+		Import:  a.Import,
+	}
 }
 
 func formatAttrs(a source.Attrs) string {

@@ -23,7 +23,19 @@ config or mate.yaml, $STATEMATE_PROFILE, and automatic detection.`,
 
 func init() {
 	rootCmd.AddCommand(profileCmd)
+	supportJSON(profileCmd)
 }
+
+// detectedBy names how the profile was chosen in --json, apart from the wording
+// of the text output.
+var detectedBy = map[string]string{
+	profileFlagSource:      "flag",
+	profile.SourceConfig:   "config",
+	profile.SourceEnv:      "env",
+	profile.SourceDetected: "detection",
+}
+
+const profileFlagSource = "--profile flag"
 
 func runProfile(cmd *cobra.Command, args []string) error {
 	cfgPath, _ := cmd.Flags().GetString("config")
@@ -42,9 +54,25 @@ func runProfile(cmd *cobra.Command, args []string) error {
 	// so this reports the profile they actually use.
 	if profileFlag != "" {
 		profileName = profileFlag
-		source = "--profile flag"
+		source = profileFlagSource
 	} else {
 		profileName, source = profile.DetectWithSource(cfg)
+	}
+
+	sources := profile.ResolveSources(cfg, profileName)
+	sort.Strings(sources)
+
+	if wantsJSON(cmd) {
+		payload := profileJSON{
+			Profile:    profileName,
+			Chain:      []string{},
+			DetectedBy: detectedBy[source],
+			Sources:    cfg.ResolveSourcePaths(sources),
+		}
+		if profileName != "" {
+			payload.Chain = profile.InheritanceChain(cfg, profileName)
+		}
+		return printJSON(payload)
 	}
 
 	if profileName != "" {
@@ -70,9 +98,7 @@ func runProfile(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	sources := profile.ResolveSources(cfg, profileName)
 	if len(sources) > 0 {
-		sort.Strings(sources)
 		fmt.Println("\n" + bold("Sources:"))
 		for _, s := range sources {
 			fmt.Printf("  - %s\n", s)
