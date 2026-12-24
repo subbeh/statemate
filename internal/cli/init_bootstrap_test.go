@@ -185,6 +185,8 @@ init:
     - target: '{{ .HomeDir }}/.ssh-works'
       content: '{{ bitwarden "statemate" "field" "ssh" }}'
       perm: 640
+    - target: ~/token
+      content: '{{ secret "echo live" }}'
     - target: ~/work-only
       content: x
       profile: work
@@ -223,6 +225,9 @@ apply
 	}
 	if got := read(t, filepath.Join(m.home, ".apprc")); got != "token=from-var-file\n" {
 		t.Errorf("applied file = %q", got)
+	}
+	if got := read(t, filepath.Join(m.home, "token")); got != "live\n" {
+		t.Errorf("file from a secret command = %q", got)
 	}
 	if got := config.LocalSourceDir(); got != m.dotfiles {
 		t.Errorf("registered source_dir = %q, want %q", got, m.dotfiles)

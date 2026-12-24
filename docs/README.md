@@ -24,7 +24,7 @@ makes it so.
 - **One repository, many machines.** Auto-detected profiles pick sources, files,
   variables, and packages per machine.
 - **Templates and secrets.** Go templates with sprig, age encryption, and
-  Bitwarden references cached locally.
+  references to Bitwarden or another password manager, cached locally.
 - **Packages.** Homebrew, pacman, the AUR, apt, and dnf, declared next to the config
   they belong to.
 - **Scripts and hooks.** Run setup once, on a schedule, or when particular files
@@ -58,7 +58,7 @@ makes it so.
 | [Configuration](configuration.md) | `mate.yaml`, `.mate.yaml`, profiles, local overrides |
 | [File Attributes](attributes.md) | `#tmpl`, `#enc`, `#import`, `#perm:`, and the rest |
 | [Templates](templates.md) | Variables and functions available when rendering |
-| [Secrets](secrets.md) | Bitwarden references and the encrypted cache |
+| [Secrets](secrets.md) | Password manager references and the encrypted cache |
 | [Scripts](scripts.md) | Lifecycle scripts, frequency, timing |
 | [Hooks](hooks.md) | Commands run when files matching a pattern change |
 | [Packages](packages.md) | Declarative packages across brew, pacman, the AUR, apt, and dnf |

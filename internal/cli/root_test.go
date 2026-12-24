@@ -82,8 +82,8 @@ func TestRuntimeErrorOmitsUsage(t *testing.T) {
 // A missing secret is reported as just the secret and the fix, however deep in
 // template rendering and source scanning it surfaced.
 func TestErrorMessageShortensMissingSecret(t *testing.T) {
-	ctx := &template.Context{SecretLookup: func(item, typ, field string) (string, error) {
-		return "", &secrets.NotCachedError{Keys: []secrets.CacheKey{{Provider: "bitwarden", Item: item, Type: typ, Field: field}}}
+	ctx := &template.Context{SecretLookup: func(provider, item, typ, field string) (string, error) {
+		return "", &secrets.NotCachedError{Keys: []secrets.CacheKey{{Provider: provider, Item: item, Type: typ, Field: field}}}
 	}}
 	_, err := template.Render([]byte(`{{ bitwarden "vps" "ssh" "private" }}`), ctx)
 	if err == nil {

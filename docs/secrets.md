@@ -1,20 +1,22 @@
 # Secrets
 
 Secrets are referenced inline in [templates](templates.md) and fetched from
-Bitwarden into a local age-encrypted cache. There is no secrets section in the
-config — a reference in a template is the declaration.
+Bitwarden, or from [any password manager with a CLI](#other-password-managers),
+into a local age-encrypted cache. There is no secrets section in the config — a
+reference in a template is the declaration.
 
 ```gotemplate
 {{ bitwarden "github.com" "field" "gh-cli-token" }}
+{{ secret "op read op://Private/github/token" }}
 ```
 
 ## Why a cache
 
-`mate apply` reads secrets from the cache, never from Bitwarden directly. That
+`mate apply` reads secrets from the cache, never from the password manager directly. That
 means `apply`, `status` and `diff` work without unlocking your vault, and without
 a network round trip per secret.
 
-Two commands talk to Bitwarden: `mate secrets update`, which re-reads every
+Two commands talk to password managers: `mate secrets update`, which re-reads every
 reference, and `mate apply`, which fetches only references missing from the cache
 before it reads or deploys anything. If that fetch fails, the apply stops.
 `--dry-run` only reports how many it would fetch.
@@ -46,13 +48,14 @@ with a warning by the next full `mate apply` or `mate secrets update`.
 
 ## Requirements
 
-- The [Bitwarden CLI](https://bitwarden.com/help/cli/) (`bw`), logged in with
-  `bw login`. Only `bw` is supported, not `rbw`.
+- For `bitwarden`, the [Bitwarden CLI](https://bitwarden.com/help/cli/) (`bw`),
+  logged in with `bw login`. For `rbw`, use [`secret`](#other-password-managers).
+- For `secret`, whatever its command runs.
 - An age identity, `identity` or `identity_command` in
   [`age:`](configuration.md#age), used to encrypt the cache. See
   [Encryption](encryption.md) for creating one.
 
-When the vault is locked, statemate unlocks it for you: first with `bw unlock`
+When the Bitwarden vault is locked, statemate unlocks it for you: first with `bw unlock`
 alone (for biometric or PIN unlock), then by asking for your master password,
 which is handed to `bw` through an environment variable rather than the command
 line. The session lasts for that one `mate` run. To unlock once for several
@@ -62,9 +65,9 @@ runs, export `BW_SESSION` yourself:
 export BW_SESSION=$(bw unlock --raw)
 ```
 
-Every fetch runs `bw sync` first, so recent vault changes are seen.
+Every fetch from Bitwarden runs `bw sync` first, so recent vault changes are seen.
 
-## Syntax
+## Bitwarden
 
 ```gotemplate
 {{ bitwarden "<item-name>" "<type>" "<field>" }}
@@ -113,21 +116,82 @@ sshKey: |
 {{ indent 2 (bitwarden "work-key" "ssh" "private") }}
 ```
 
+## Other password managers
+
+`secret` takes one shell command, and its output is the value:
+
+```gotemplate
+{{ secret "op read op://Private/github/token" }}
+{{ secret "pass show github/token" }}
+{{ secret "rbw get --field token github" }}
+```
+
+The command runs with `sh -c`, and only when `bitwarden` would read the vault:
+during a fetch, and in `mate init`. Everything else reads the cache. That is the
+difference with [`cmd`](templates.md#statemates-own), which runs on every render.
+
+- One trailing newline is removed from the output, the rest is kept as it is. For
+  a file that must end in a newline, such as an SSH key, put one after the
+  reference.
+- The command can use the terminal, so a password manager can ask to be unlocked.
+  statemate does not log in to it or unlock it.
+- A command fails when it exits non-zero. A pipeline exits with the status of its
+  last command, so `pass show github | head -n1` caches an empty value when `pass`
+  fails. Take the output apart in the template instead:
+
+```gotemplate
+{{ secret "pass show github" | splitList "\n" | first }}
+```
+
+Password managers can be mixed, also in one template:
+
+```gotemplate
+github = {{ bitwarden "github.com" "field" "gh-cli-token" }}
+work = {{ secret "op read op://Work/api/token" }}
+home = {{ secret "pass show home/api" }}
+```
+
+To use another one per profile, use a condition. Only the command of the branch
+that is taken runs:
+
+```gotemplate
+{{ if eq .Profile "work" }}{{ secret "op read op://Work/github/token" }}
+{{- else }}{{ secret "pass show github/token" }}{{ end }}
+```
+
+Or keep the command in a [variable](configuration.md#variables), which profiles
+that extend another inherit:
+
+```yaml
+variables:
+  github_token: pass show github/token
+profiles:
+  work:
+    variables:
+      github_token: op read op://Work/github/token
+```
+
+```gotemplate
+{{ secret .Vars.github_token }}
+```
+
 ## Commands
 
 ```bash
 mate secrets update             # fetch every discovered secret
 mate secrets update "github*"   # only items whose name starts with "github"
 mate secrets update github.com  # only the item named exactly "github.com"
+mate secrets update "op read*"  # only secret commands that start with "op read"
 mate secrets list              # every reference, with cache status
 mate secrets status            # only those needing a fetch
 ```
 
-The pattern is an exact item name, or a prefix ending in `*`; other glob
-characters are not supported.
+The pattern is an exact item name or `secret` command, or a prefix ending in `*`;
+other glob characters are not supported.
 
-If references name an item or field that does not exist, the fetch names them all
-and fails. The secrets it did find are saved, and one that failed keeps the value
+If references name an item or field that does not exist, or a command that fails,
+the fetch names them all and fails. What a failing command printed on stdout is
+never shown. The secrets it did find are saved, and one that failed keeps the value
 it had in the cache.
 
 `mate status` counts secrets needing a fetch as `sN` in `--short`.
@@ -135,7 +199,7 @@ it had in the cache.
 ## Discovery
 
 statemate finds references by **rendering every template** with the `bitwarden`
-function replaced by a recorder: `#tmpl` files in active sources, `#tmpl` scripts
+and `secret` functions replaced by a recorder: `#tmpl` files in active sources, `#tmpl` scripts
 in any `.matescripts/`, every source's `.mate.yaml`, and the `run:` steps of
 [hooks](hooks.md). This means a reference inside a conditional is only discovered when that branch is taken under the current
 profile — which is usually what you want, since the other branch's secret is not
@@ -147,7 +211,9 @@ fetched. The `mate secrets` commands warn about each one they skip.
 The recorder returns a placeholder, so a reference that depends on the value of
 another secret, as inside `{{ if eq (bitwarden …) "x" }}`, may go unnoticed. Ask
 for it before the condition instead:
-`{{ $token := bitwarden "api" "field" "token" }}`.
+`{{ $token := bitwarden "api" "field" "token" }}`. For the same reason a `secret`
+command cannot be put together from another secret or the output of `cmd`: the
+fetch would run it with the placeholder in it.
 
 During discovery `cmd` returns an empty string rather than shelling out,
 `required` never fails, and `base64Decode` passes its input through, so nothing
@@ -159,11 +225,11 @@ variable instead.
 
 Two mechanisms, for different needs:
 
-- **`bitwarden` references** — the value lives in your vault, and only a reference
-  is committed. Best for credentials that already belong in a password manager.
+- **`bitwarden` and `secret` references** — the value lives in your vault, and only
+  a reference is committed. Best for credentials that already belong in a password manager.
 - **[`#enc` files](attributes.md#enc)** — the value is committed as
   age ciphertext. Best for files that are wholly secret, like a private key, and
   for machines that must apply without vault access.
 
 They compose: an `#enc#tmpl` file is decrypted, then rendered, so it can
-hold `bitwarden` references too.
+hold secret references too.

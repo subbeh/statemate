@@ -105,7 +105,7 @@ generate:
 		t.Fatalf("expected bws.projectId=p1 from the source include, got %v", ctx.Vars["bws"])
 	}
 
-	ctx.SecretLookup = func(item, _, _ string) (string, error) { return "s-" + item, nil }
+	ctx.SecretLookup = func(_, item, _, _ string) (string, error) { return "s-" + item, nil }
 	dirCfg, err := config.LoadDirConfigRaw(src, func(b []byte) ([]byte, error) { return Render(b, ctx) })
 	if err != nil {
 		t.Fatalf("LoadDirConfigRaw failed: %v", err)
