@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"charm.land/huh/v2"
@@ -14,13 +13,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/encrypt"
-	"github.com/subbeh/statemate/internal/hooks"
 	"github.com/subbeh/statemate/internal/packages"
 	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
-	"github.com/subbeh/statemate/internal/source"
-	"github.com/subbeh/statemate/internal/state"
 	"github.com/subbeh/statemate/internal/target"
 	"github.com/subbeh/statemate/internal/template"
 	"github.com/subbeh/statemate/internal/util"
@@ -34,15 +30,18 @@ var applyCmd = &cobra.Command{
 
 With no argument, applies everything. Otherwise the run is narrowed:
 
-  mate apply <path>        apply matching files only -- no scripts, no
-                           packages, no secret fetch; hooks still run
+  mate apply <path>        apply that file, or the files under that directory
+                           -- no scripts, no packages, no secret fetch; hooks
+                           still run
   mate apply -s <source>   apply that source's files, run its scripts, and
                            prompt for its packages
 
-The positional argument is always a file or path filter, and a directory
-covers every file under it, relative to the current directory or not; --source
-is the only way to select a source. Repo-root scripts are not run under --source, since
-they apply to the whole repository.
+A path is a path like any other: absolute, under ~, or relative to the current
+directory, and a relative path that is not there is also looked up in the source
+directory. It names files by where they are deployed or by their source. A bare
+name is not searched for, and --source is the only way to select a source.
+Repo-root scripts are not run under --source, since they apply to the whole
+repository.
 
 Before anything runs, the files about to change are listed (with the markers
 of 'mate status') and the apply asks to proceed: [Y]es (Enter also applies),
@@ -125,32 +124,6 @@ func init() {
 
 func runApply(cmd *cobra.Command, args []string) error {
 	return applyWith(cmd, args, applyFlags)
-}
-
-// scopedOrphans keeps the orphans inside the scope, matched by their target and
-// the source the state database recorded for them.
-func scopedOrphans(orphans []string, scope plan.Scope, db *state.DB, sourcePaths []string, sourceDir string) ([]string, error) {
-	if scope.IsZero() {
-		return orphans, nil
-	}
-	var kept []string
-	for _, o := range orphans {
-		fe, err := db.GetFile(o)
-		if err != nil {
-			return nil, err
-		}
-		e := &source.Entry{TargetPath: o}
-		if fe != nil {
-			e.SourcePath = fe.SourcePath
-			if e.SourceDir = hooks.OwningSource(fe.SourcePath, sourcePaths); e.SourceDir != "" {
-				e.RelPath, _ = filepath.Rel(e.SourceDir, fe.SourcePath)
-			}
-		}
-		if scope.Matches(e, sourceDir) {
-			kept = append(kept, o)
-		}
-	}
-	return kept, nil
 }
 
 func fetchMissingSecrets(cfg *config.Config, mgr *secrets.Manager, enc *encrypt.AgeEncryptor, profileName string, sourcePaths []string, dryRun, list bool) error {

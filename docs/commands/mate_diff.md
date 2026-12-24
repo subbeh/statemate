@@ -6,8 +6,8 @@ Show pending changes
 
 Show full unified diff of pending changes.
 
-The positional argument filters by file or path; use --source to limit the diff
-to a single source.
+A path limits the diff to that file, or to the files under that directory; use
+--source to limit it to a single source.
 
 Use --tool to specify an external diff tool (e.g., delta, difft, vimdiff), or
 set 'diff_tool' in config. The tool is run as '&lt;tool> &lt;old> &lt;new>' and its

@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** the path given to `mate apply`, `mate status` and `mate diff` is an ordinary path, as for `mate edit`: absolute, under `~`, or relative to the current directory, and otherwise relative to the source directory. A bare name such as `app.conf`, or part of a path such as `app/app.conf`, no longer matches files elsewhere; the error lists the paths you may have meant. Scripts that pass a name need the path instead
+- A path to a source's own directory covers its files, also as an absolute path. `mate apply` then says that `--source` would run the source's scripts and packages too
+- `mate status` with a path or `--source` lists the orphans that `mate apply --clean` removes for it. With `--source` it listed none
+- `mate clean` takes a directory for the orphans under it, asking for each
+- An empty path, as from an unset variable in a script, is an error. `mate apply ""` applied everything
 - `mate apply` reads the sources again after `#before` scripts. A source file that a script adds is applied in the same run, and `generate:` files and hooks get the variables a script changed. Changes that were not in the list you confirmed are listed and asked about once: `n` leaves them for the next apply and goes on with the rest. A template that such a variable changed used to be written without being listed
 - `mate apply` asks about every conflict right after you confirm the changes, before any script runs or file is written, so `[a]bort` leaves everything as it was. It asked while writing, with earlier files already in place
 - Without a terminal to ask on, `mate apply` leaves conflicts alone, applies the rest and fails at the end, naming them. It stopped at the first one, with some files written

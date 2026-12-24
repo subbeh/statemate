@@ -36,9 +36,9 @@ they arrive with those files.
 Markers: '+' new, '~' modified, '!' conflict, '<' will be imported into the
 source (an '#import' file whose target changed).
 
-The positional argument filters by file or path; use --source to limit the
-file report to a single source. Packages, scripts and secrets are always
-reported in full.
+A path limits the file report to that file, or to the files under that
+directory; use --source to limit it to a single source. Orphans are limited the
+same way. Packages, scripts and secrets are always reported in full.
 
 --short prints one compact line for status bars, and nothing when there is
 nothing to do. It covers files, orphans, scripts and secrets, not packages or
@@ -85,11 +85,6 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	changes := result.Changes
-
-	orphans, err := p.Orphans()
-	if err != nil {
-		return err
-	}
 
 	discoverer := scripts.NewDiscoverer(cfg.SourceDir(), sourcePaths)
 	allScripts, err := discoverer.Discover()
@@ -147,29 +142,19 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := scope.Validate(env, tree.Files()); err != nil {
+	if err := p.Narrow(scope, true); err != nil {
 		return err
 	}
 
 	var filteredChanges []*target.Change
 	for _, c := range changes {
-		if !scope.Matches(c.Entry, cfg.SourceDir()) {
-			continue
+		if p.Covers(c.Entry) {
+			filteredChanges = append(filteredChanges, c)
 		}
-		filteredChanges = append(filteredChanges, c)
 	}
-
-	// Orphans are no longer in any source, so they can only be matched by path.
-	// Under --source there is nothing to match against, so report none.
-	var filteredOrphans []string
-	for _, o := range orphans {
-		switch {
-		case scope.Source != "":
-			continue
-		case scope.Path != "" && !strings.Contains(o, scope.Path) && !strings.HasSuffix(o, "/"+scope.Path):
-			continue
-		}
-		filteredOrphans = append(filteredOrphans, o)
+	orphans, err := p.Orphans()
+	if err != nil {
+		return err
 	}
 
 	// Hooks follow from the files apply would write: not imports (the target
@@ -193,10 +178,10 @@ func runStatus(cmd *cobra.Command, args []string) error {
 
 	short, _ := cmd.Flags().GetBool("short")
 	if short {
-		return printShortStatus(filteredChanges, filteredOrphans, pendingScripts, pendingSecrets)
+		return printShortStatus(filteredChanges, orphans, pendingScripts, pendingSecrets)
 	}
 
-	if len(filteredChanges) == 0 && len(filteredOrphans) == 0 && len(pendingScripts) == 0 &&
+	if len(filteredChanges) == 0 && len(orphans) == 0 && len(pendingScripts) == 0 &&
 		len(pendingHooks) == 0 && pendingSecrets == 0 && len(pendingPackages) == 0 {
 		fmt.Println(color.GreenString("Everything is up to date"))
 		return nil
@@ -204,9 +189,9 @@ func runStatus(cmd *cobra.Command, args []string) error {
 
 	printChanges(filteredChanges)
 
-	if len(filteredOrphans) > 0 {
+	if len(orphans) > 0 {
 		fmt.Fprintf(os.Stderr, "\n%s orphaned files (no longer in source):\n", color.YellowString("Warning:"))
-		for _, o := range filteredOrphans {
+		for _, o := range orphans {
 			fmt.Fprintf(os.Stderr, "  - %s\n", util.ShortenPath(o))
 		}
 		fmt.Fprintln(os.Stderr, "Run 'mate forget <path>' to remove from tracking, or delete the target file.")

@@ -9,8 +9,9 @@ from any active source, usually because the file was deleted from the
 repository or its source was dropped from 'sources:'.
 
 With no arguments, the orphans are listed and nothing is removed. Name orphans
-to remove them, or pass --all for every one. Each removal is confirmed unless
---force (or --noconfirm) is given. Files you cannot write to are removed with sudo.
+to remove them, or a directory for the orphans under it, or pass --all for every
+one. Each removal is confirmed unless --force (or --noconfirm) is given. Files
+you cannot write to are removed with sudo.
 
 Hooks matching the removed files run afterwards (see 'mate hooks'); --force
 also confirms them.
@@ -26,6 +27,7 @@ mate clean [path...] [flags]
 ```
   mate clean                              # list orphans
   mate clean ~/.config/old/file.conf      # remove one orphan
+  mate clean ~/.config/old                # remove the orphans under a directory
   mate clean --all                        # remove every orphan, asking for each
   mate clean --all --force                # remove every orphan without asking
 ```

@@ -61,8 +61,16 @@ profile, the active list is the top-level `sources` plus the profile's own. Use
 
 ### `no files match "zsh"; did you mean --source zsh?`
 
-A positional argument to `apply`, `status` or `diff` is a *path* filter. To
-narrow to a source, use `--source zsh` (or `-s zsh`).
+The argument of `apply`, `status` and `diff` is a *path*. To narrow to a source,
+use `--source zsh` (or `-s zsh`), which also covers its scripts and packages. A
+path to its directory, such as `./zsh`, covers its files only.
+
+### `no files match "app.conf" here; did you mean one of these?`
+
+A path is absolute, under `~`, or relative to the current directory, and one that
+is not there is also looked up in the source directory. It covers a file, or the
+files under a directory, by where they are deployed or by their source. A name is
+not searched for: copy the path you meant from the list.
 
 ### `conflicting targets detected`
 

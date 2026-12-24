@@ -126,6 +126,7 @@ the deployed copy until you say so.
 mate status                 # lists orphans under a warning
 mate clean                  # lists them too
 mate clean ~/.old.conf      # removes one, after asking
+mate clean ~/.config/old    # removes those under a directory, asking for each
 mate clean --all            # removes all, asking for each
 mate clean --all --force    # removes all, without asking
 mate apply --clean          # applies, and removes them in the same run
@@ -133,7 +134,7 @@ mate apply --clean          # applies, and removes them in the same run
 
 `mate apply --clean` lists the orphans it will remove alongside the files it will
 write, under the same confirmation. With a path or `--source` it removes only
-the orphans inside that scope.
+the orphans inside that scope, which are the ones `mate status` lists for it.
 
 `mate forget <path>` drops the tracking but leaves the deployed file alone. That
 only sticks once the file is gone from the source. If it is still there, the next

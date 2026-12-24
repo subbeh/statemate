@@ -9,16 +9,19 @@ Apply files from source directories to their targets.
 With no argument, applies everything. Otherwise the run is narrowed:
 
 ```
-mate apply <path>        apply matching files only -- no scripts, no
-                         packages, no secret fetch; hooks still run
+mate apply <path>        apply that file, or the files under that directory
+                         -- no scripts, no packages, no secret fetch; hooks
+                         still run
 mate apply -s <source>   apply that source's files, run its scripts, and
                          prompt for its packages
 ```
 
-The positional argument is always a file or path filter, and a directory
-covers every file under it, relative to the current directory or not; --source
-is the only way to select a source. Repo-root scripts are not run under --source, since
-they apply to the whole repository.
+A path is a path like any other: absolute, under ~, or relative to the current
+directory, and a relative path that is not there is also looked up in the source
+directory. It names files by where they are deployed or by their source. A bare
+name is not searched for, and --source is the only way to select a source.
+Repo-root scripts are not run under --source, since they apply to the whole
+repository.
 
 Before anything runs, the files about to change are listed (with the markers
 of 'mate status') and the apply asks to proceed: [Y]es (Enter also applies),

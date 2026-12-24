@@ -1,9 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/packages"
@@ -26,11 +26,10 @@ func addScopeFlag(cmd *cobra.Command) {
 func scopeFrom(cmd *cobra.Command, args []string) (plan.Scope, error) {
 	var s plan.Scope
 	if len(args) > 0 {
-		s.Path = args[0]
-		// Completing a directory leaves a slash. "/" alone must not turn into no scope.
-		if trimmed := strings.TrimRight(s.Path, "/"); trimmed != "" {
-			s.Path = trimmed
+		if args[0] == "" { // as from an unset variable; it would mean everything
+			return plan.Scope{}, errors.New("the path is empty")
 		}
+		s.Path = args[0]
 	}
 	s.Source, _ = cmd.Flags().GetString(scopeFlagName)
 
