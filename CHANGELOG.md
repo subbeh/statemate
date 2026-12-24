@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sudo is used only for the steps you are denied, instead of wherever file modes suggested you would be. `#owner:root` now works on a file in your home directory, where the apply failed with `operation not permitted`, and a `#link` can be deployed to a directory only root can write to
 
 ### Fixed
+- `mate delete` and `mate rename` change the source last. When a target could not be changed, for example because sudo was refused, the source was already deleted or renamed; now it is untouched and the command can be run again
+- `mate delete` and `mate rename` change every target of a file that a `targets` key deploys to several places. Only the first one was deleted or renamed
+- `mate delete` and `mate rename` use sudo for a target you cannot change yourself
+- `mate delete` and `mate rename` of another profile's variant of a file, such as `settings.json#profile:work`, no longer delete or rename the target your own profile deployed
+- `mate rename` keeps a target you edited by hand marked as a conflict. The next `mate apply` overwrote the edit without asking
+- `mate rename` works when the target is missing, and a rename that only changes the attributes of a file named by a `targets` key no longer moves its target
 - One file you cannot read no longer stops `mate status`, `mate diff` and `mate apply` with only `exit status 1`. Status counts it as skipped; an apply that is refused sudo leaves it alone and fails at the end, naming it
 - `mate apply --force` works for a file in a directory you cannot read when sudo asks for the password every time. The file was written, but the apply then failed reading it back
 - Orphaned `#link` targets that point nowhere are listed by `mate status` and removed by `mate clean`

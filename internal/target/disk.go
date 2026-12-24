@@ -19,18 +19,46 @@ func Exists(path string) bool {
 	return err == nil
 }
 
-// Remove deletes a target and its record.
+// Remove deletes a target, if it is there, and its record.
 func Remove(path string, db *state.DB) error {
-	if err := removeTarget(path); err != nil {
+	if err := removeTarget(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return db.DeleteFile(path)
+}
+
+// Move renames a target, if it is there, and points its record at newSource. The
+// rest of the record stays, so a target changed by hand still differs from it.
+func Move(from, to, newSource string, db *state.DB) error {
+	if from != to {
+		if err := moveTarget(from, to); err != nil {
+			return err
+		}
+	}
+	rec, err := db.GetFile(from)
+	if err != nil || rec == nil {
+		return err
+	}
+	rec.SourcePath, rec.TargetPath = newSource, to
+	if err := db.SaveFile(rec); err != nil || from == to {
+		return err
+	}
+	return db.DeleteFile(from)
 }
 
 func lstatTarget(path string) (os.FileInfo, error) {
 	info, err := os.Lstat(path)
 	if isPermissionDenied(err) {
 		return sudoLstat(path)
+	}
+	return info, err
+}
+
+// lstatAsking is lstatTarget for a step that may ask for the password anyway.
+func lstatAsking(path string) (os.FileInfo, error) {
+	info, err := lstatTarget(path)
+	if isPermissionDenied(err) && sudoRun("true") == nil {
+		return lstatTarget(path)
 	}
 	return info, err
 }
@@ -148,7 +176,22 @@ func makeParent(path string) error {
 }
 
 func removeTarget(path string) error {
-	return orSudo(os.Remove(path), "rm", path)
+	return orSudo(os.Remove(path), "rm", "-f", path)
+}
+
+func moveTarget(from, to string) error {
+	if _, err := lstatAsking(from); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	// Renaming replaces what is there without asking.
+	if _, err := lstatAsking(to); err == nil {
+		return &os.PathError{Op: "rename", Path: to, Err: os.ErrExist}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return orSudo(os.Rename(from, to), "mv", from, to)
 }
 
 // setAttrs sets the mode, unless it is 0, and the owner and group attributes.

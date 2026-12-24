@@ -33,6 +33,16 @@ func (e *NotManagedError) Error() string {
 // When several entries match, as variants of one target for different profiles
 // do, the one the current profile deploys wins.
 func (e *Env) Resolve(arg string) (*source.Entry, error) {
+	entries, err := e.ResolveTargets(arg)
+	if err != nil {
+		return nil, err
+	}
+	return entries[0], nil
+}
+
+// ResolveTargets is Resolve for commands that change the targets too: it returns
+// one entry for each target the file deploys to.
+func (e *Env) ResolveTargets(arg string) ([]*source.Entry, error) {
 	candidates, err := candidatePaths(arg, e.Config.SourceDir())
 	if err != nil {
 		return nil, err
@@ -65,7 +75,13 @@ func (e *Env) Resolve(arg string) (*source.Entry, error) {
 		case 0:
 			continue
 		case 1:
-			return matches[0], nil
+			var entries []*source.Entry
+			for _, en := range tree.Files() {
+				if en.SourcePath == matches[0].SourcePath {
+					entries = append(entries, en)
+				}
+			}
+			return entries, nil
 		default:
 			var srcs []string
 			for _, m := range matches {

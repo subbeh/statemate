@@ -1,6 +1,7 @@
 package target
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,5 +260,49 @@ chmod 700 "$LOCKED"; "$@"; rc=$?; chmod 500 "$LOCKED"; exit $rc
 				t.Errorf("after apply: %v, %v; want unchanged", change, err)
 			}
 		})
+	}
+}
+
+// Moving a target in a directory only root can enter asks for sudo before it
+// looks at what is there, so it never replaces another file.
+func TestMoveInUnreadableDirectory(t *testing.T) {
+	fakeSudo(t, `if [ "$1" = -n ]; then [ -e "$PASSWORD" ] || exit 1; shift; else touch "$PASSWORD"; fi
+chmod 700 "$LOCKED"; "$@"; rc=$?; chmod 000 "$LOCKED"; exit $rc
+`)
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "locked")
+	from, to := filepath.Join(locked, "from"), filepath.Join(locked, "to")
+	t.Setenv("LOCKED", locked)
+	t.Setenv("PASSWORD", filepath.Join(dir, "password"))
+	if err := os.Mkdir(locked, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{from, to} {
+		if err := os.WriteFile(f, []byte(f), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(locked, 0000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
+	db, err := state.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	if err := Move(from, to, "src", db); !errors.Is(err, os.ErrExist) {
+		t.Errorf("moving onto a file: got %v, want os.ErrExist", err)
+	}
+	if err := Remove(to, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Move(from, to, "src", db); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(locked, 0700)
+	if got, _ := os.ReadFile(to); string(got) != from {
+		t.Errorf("to holds %q, want what from held", got)
 	}
 }

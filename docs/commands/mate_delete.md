@@ -10,10 +10,14 @@ Give the target path, meaning the deployed file, or the source file. It is a
 path like any other: absolute, under ~, or relative to the current directory,
 and a relative path that is not there is also looked up in the source
 directory. The file may come from any source, not only the current profile's.
-The target is deleted as well unless --keep-target is given, and the deletion
-is confirmed unless --force (or --noconfirm) is.
+Every target of the file is deleted as well unless --keep-target is given, and
+the deletion is confirmed unless --force (or --noconfirm) is. A target that
+another source file deployed, such as the variant for another profile, stays.
 
-Hooks matching the removed target run afterwards (see 'mate hooks'); --force
+The source is deleted last. If a target cannot be removed, the source is still
+there and the command can be run again.
+
+Hooks matching a removed target run afterwards (see 'mate hooks'); --force
 also confirms them. Nothing runs with --keep-target.
 
 ```
