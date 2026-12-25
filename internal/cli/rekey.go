@@ -21,6 +21,7 @@ import (
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
+	"github.com/subbeh/statemate/internal/source"
 	"github.com/subbeh/statemate/internal/util"
 )
 
@@ -227,6 +228,7 @@ func printRekeySteps(tool, keyFile, defaultIdentity string) {
 	}
 	fmt.Println("  - Give your other machines the new key before they pull this")
 	fmt.Println("  - Commit mate.yaml and the #enc files")
+	fmt.Println("  - Run mate apply: until then, mate status lists the #enc files as changed")
 	fmt.Println("  - Keep the old key somewhere safe, to read old commits")
 }
 
@@ -246,7 +248,8 @@ func parseKey(arg string) (tool, key string, err error) {
 // encryptedFiles returns every #enc file in the repository, whatever profile it is
 // for, and in the sources, var_files and includes that lie outside it.
 func encryptedFiles(cfg *config.Config) ([]string, error) {
-	roots := append([]string{cfg.SourceDir()}, cfg.ResolveSourcePaths(profile.AllSources(cfg))...)
+	repo := resolveSymlinks(cfg.SourceDir())
+	roots := append([]string{repo}, cfg.ResolveSourcePaths(profile.AllSources(cfg))...)
 	refs := slices.Concat(cfg.VarFiles, cfg.Include)
 	for _, p := range cfg.Profiles {
 		if p != nil {
@@ -265,19 +268,39 @@ func encryptedFiles(cfg *config.Config) ([]string, error) {
 
 	var paths []string
 	for _, root := range roots {
-		if _, err := os.Stat(root); os.IsNotExist(err) {
+		info, err := os.Stat(root)
+		if os.IsNotExist(err) {
 			continue
 		}
-		err := filepath.WalkDir(resolveSymlinks(root), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil, err
+		}
+		// A file is looked at under its own name, which has the #enc.
+		if info.IsDir() {
+			root = resolveSymlinks(root)
+		}
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && d.Name() == ".git" {
-				return filepath.SkipDir
+			if d.IsDir() {
+				// Another checkout in the repository, such as a git worktree, has its own
+				// mate.yaml. One inside a source is deployed with it.
+				if d.Name() == ".git" || root == repo && path != root && hasGit(path) {
+					return filepath.SkipDir
+				}
+				return nil
 			}
-			if d.Type().IsRegular() && hasEncryptedAttr(path) {
-				paths = append(paths, path)
+			_, attrs := source.ParseAttrs(d.Name())
+			if !attrs.Encrypted || attrs.Symlink {
+				return nil
 			}
+			// A symlink is read through, so the file it points to is the encrypted one.
+			path = resolveSymlinks(path)
+			if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+				return nil
+			}
+			paths = append(paths, path)
 			return nil
 		})
 		if err != nil {
@@ -286,6 +309,12 @@ func encryptedFiles(cfg *config.Config) ([]string, error) {
 	}
 	slices.Sort(paths)
 	return slices.Compact(paths), nil
+}
+
+// hasGit reports whether dir is a git checkout: .git is a file in a worktree or submodule.
+func hasGit(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
 }
 
 type rekeyFile struct {

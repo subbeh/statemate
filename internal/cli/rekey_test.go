@@ -218,6 +218,45 @@ func TestRekey_Generate(t *testing.T) {
 	}
 }
 
+// Another checkout in the repository keeps its key, unless it is in a source.
+// Symlinked files are read through, so what they point to is re-encrypted.
+func TestRekey_FindsFiles(t *testing.T) {
+	r := newRekeyRepo(t)
+	path := func(name string) string { return filepath.Join(r.dir, name) }
+	r.encrypted(".worktrees/other/app/f#enc", "other\n")
+	writeFile(t, path(".worktrees/other/.git"), "gitdir: x\n", 0644)
+	r.encrypted("app/module/f#enc", "module\n")
+	writeFile(t, path("app/module/.git"), "gitdir: x\n", 0644)
+	r.encrypted("../out/linked.age", "linked\n")
+	r.encrypted("../out/vars.age", "c: 3\n")
+	for link, to := range map[string]string{"app/linked#enc": "../../out/linked.age", "linked-vars.yaml#enc": "../out/vars.age"} {
+		if err := os.Symlink(to, path(link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := r.read(path(".worktrees/other/app/f#enc"))
+
+	if _, err := r.rekey("--generate"); err != nil {
+		t.Fatal(err)
+	}
+	if r.read(path(".worktrees/other/app/f#enc")) != other {
+		t.Error("re-encrypted a file of another worktree")
+	}
+	if info, err := os.Lstat(path("app/linked#enc")); err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Errorf("the symlink was replaced: %v, %v", info, err)
+	}
+	keys := strings.Split(strings.TrimSpace(r.read(r.key)), "\n")
+	enc, err := encrypt.NewAgeEncryptor(keys[len(keys)-1], "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"app/module/f#enc": "module\n", "app/linked#enc": "linked\n", "linked-vars.yaml#enc": "c: 3\n"} {
+		if got, err := enc.DecryptFile(path(name)); err != nil || string(got) != want {
+			t.Errorf("%s with the new key = %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
+
 func TestRekey_SeveralRecipients(t *testing.T) {
 	second, _ := age.GenerateX25519Identity()
 	r := newRekeyRepo(t, second.Recipient().String())

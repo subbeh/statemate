@@ -158,7 +158,11 @@ unencrypted. When one of them cannot be decrypted, nothing changes. If the run i
 interrupted, everything can still be read, and the same command finishes the job.
 
 Then back up the new key as in [step 3](#3-back-up-the-private-key) above, put it on
-your other machines, and commit.
+your other machines, and commit. Until the next `mate apply`, `mate status` lists the
+re-encrypted files as changed.
+
+Other git checkouts inside the repository, such as worktrees, are left alone, unless
+they are in a source.
 
 To switch to a key that exists already, name it. mate must be able to decrypt with it
 on this machine, so an age key has to be in the `identity` file first, next to the old
