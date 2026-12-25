@@ -45,9 +45,11 @@ in the sources, var_files and includes outside it, and the secrets cache. With
 several recipients it asks which one to replace.
 
 Every file is decrypted and encrypted again in memory first, so when one fails,
-nothing has changed. After an interruption every file can still be read, and
-running the same command again finishes the job. The old key is never deleted, and
-nothing is committed.`,
+nothing has changed. Then mate says what it will change and asks before it does;
+--yes skips that question, and is needed without a terminal.
+
+After an interruption every file can still be read, and running the same command
+again finishes the job. The old key is never deleted, and nothing is committed.`,
 	Example: `  mate rekey --generate
   mate rekey --generate --dry-run
   mate rekey 0123456789ABCDEF0123456789ABCDEF01234567`,
@@ -59,12 +61,14 @@ nothing is committed.`,
 func init() {
 	rekeyCmd.Flags().Bool("generate", false, "create a post-quantum age key and switch to it")
 	rekeyCmd.Flags().Bool("dry-run", false, "list the files that would be re-encrypted, and change nothing")
+	rekeyCmd.Flags().BoolP("yes", "y", false, "make the changes without asking")
 	rootCmd.AddCommand(rekeyCmd)
 }
 
 func runRekey(cmd *cobra.Command, args []string) error {
 	generate, _ := cmd.Flags().GetBool("generate")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	yes, _ := cmd.Flags().GetBool("yes")
 	if generate == (len(args) == 1) {
 		return errors.New("give either the new key or --generate")
 	}
@@ -113,6 +117,11 @@ func runRekey(cmd *cobra.Command, args []string) error {
 	defaultIdentity := filepath.Join(filepath.Dir(config.LocalConfigPath()), "key.txt")
 	if generate && cfg.Age != nil && cfg.Age.IdentityCommand != "" {
 		return generateForCommand(filepath.Join(filepath.Dir(defaultIdentity), "new-key.txt"))
+	}
+
+	// Before anything that may ask for a PIN.
+	if !yes && !scripts.IsInteractive() {
+		return errors.New("there is no terminal to ask on: pass --yes to replace the key without asking")
 	}
 
 	files, err := decryptAll(paths, enc)
@@ -180,6 +189,24 @@ func runRekey(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "%s %v\n", color.YellowString("Warning:"), err)
 		default:
 			return fmt.Errorf("reading the secrets cache: %w", err)
+		}
+	}
+
+	fmt.Println("\nThis will:")
+	if generated != nil {
+		fmt.Printf("  - add a new age key to %s\n", util.ShortenPath(keyFile))
+	}
+	if !bytes.Equal(oldConfig, newConfig) {
+		fmt.Printf("  - change the recipients in %s\n", util.ShortenPath(cfgPath))
+	}
+	fmt.Printf("  - re-encrypt %d file(s) and the secrets cache to %s\n", len(files), shortKey(key))
+	if !yes {
+		ok, err := util.Confirm("Continue? [y/N]: ", false)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("nothing was changed")
 		}
 	}
 
@@ -416,18 +443,10 @@ func newRecipients(cfg *config.Config, tool, key string) ([]string, error) {
 		reason = "age does not allow post-quantum and classic keys together"
 	}
 	if !scripts.IsInteractive() {
-		return nil, errors.New("mate.yaml has several recipients: run this in a terminal, to say which to replace")
+		return nil, errors.New("mate.yaml has several recipients: run this in a terminal, to see what is replaced")
 	}
-
 	if reason != "" {
-		fmt.Printf("The new key can only replace all of them, since %s.\nUntil your other machines have the new key, they cannot read the files.\n", reason)
-		ok, err := util.Confirm("Replace all? [y/N]: ", false)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, errors.New("nothing was changed")
-		}
+		fmt.Printf("The new key replaces all of them, since %s.\nUntil your other machines have the new key, they cannot read the files.\n", reason)
 		return []string{key}, nil
 	}
 

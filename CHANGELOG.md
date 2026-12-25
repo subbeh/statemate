@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `mate rekey` replaces the key that `#enc` files are encrypted to. `mate rekey --generate` creates a post-quantum age key and adds it to the identity file, and `mate rekey <key>` switches to an existing age or gpg key. It changes the recipients in `mate.yaml`, and re-encrypts every `#enc` file and the secrets cache without writing them to disk unencrypted. When a file cannot be decrypted nothing changes, and an interrupted run is finished by running it again. `--dry-run` lists the files. See [Changing keys](docs/encryption.md#changing-keys)
+- `mate rekey` replaces the key that `#enc` files are encrypted to. `mate rekey --generate` creates a post-quantum age key and adds it to the identity file, and `mate rekey <key>` switches to an existing age or gpg key. It changes the recipients in `mate.yaml`, and re-encrypts every `#enc` file and the secrets cache without writing them to disk unencrypted. It says what it will change and asks before it does, unless you pass `--yes`. When a file cannot be decrypted nothing changes, and an interrupted run is finished by running it again. `--dry-run` lists the files. See [Changing keys](docs/encryption.md#changing-keys)
 
 ## [0.10.0] - 2026-12-25
 
