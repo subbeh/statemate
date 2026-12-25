@@ -35,7 +35,7 @@ var rekeyFiles = map[string]string{
 func newRekeyRepo(t *testing.T, extra ...string) *rekeyRepo {
 	t.Helper()
 	t.Cleanup(func() {
-		for _, f := range []string{"generate", "dry-run"} {
+		for _, f := range []string{"generate", "dry-run", "yes"} {
 			_ = rekeyCmd.Flags().Set(f, "false")
 		}
 	})
@@ -81,7 +81,13 @@ func (r *rekeyRepo) encrypted(path, content string) {
 
 func (r *rekeyRepo) rekey(args ...string) (string, error) {
 	r.t.Helper()
-	for _, f := range []string{"generate", "dry-run"} {
+	return r.ask(append(args, "--yes")...)
+}
+
+// ask is rekey without --yes.
+func (r *rekeyRepo) ask(args ...string) (string, error) {
+	r.t.Helper()
+	for _, f := range []string{"generate", "dry-run", "yes"} {
 		_ = rekeyCmd.Flags().Set(f, "false")
 	}
 	return execute(r.t, append([]string{"rekey"}, args...)...)
@@ -285,12 +291,19 @@ func TestRekey_SeveralRecipients(t *testing.T) {
 	r.onlyKey(second.String())
 
 	// age cannot mix the kinds, so this one replaces both.
-	answerPrompts(t, "n")
-	if _, err := r.rekey(hybrid.Recipient().String()); err == nil || strings.Contains(r.read(mateYAML), "age1pq1") {
-		t.Errorf("answering no: err = %v", err)
+	before = r.snapshot()
+	answerPrompts(t, "")
+	if _, err := r.rekey(hybrid.Recipient().String()); err == nil || r.snapshot() != before {
+		t.Errorf("--yes without a terminal: err = %v, or it replaced every recipient", err)
+	}
+	for _, answer := range []string{"", "n", "\n"} {
+		answerPrompts(t, answer)
+		if _, err := r.ask(hybrid.Recipient().String()); err == nil || r.snapshot() != before {
+			t.Errorf("answering %q: err = %v, or it changed something", answer, err)
+		}
 	}
 	answerPrompts(t, "y")
-	if _, err := r.rekey(hybrid.Recipient().String()); err != nil {
+	if _, err := r.ask(hybrid.Recipient().String()); err != nil {
 		t.Fatal(err)
 	}
 	r.onlyKey(hybrid.String())

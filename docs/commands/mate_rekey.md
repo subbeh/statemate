@@ -21,9 +21,11 @@ in the sources, var_files and includes outside it, and the secrets cache. With
 several recipients it asks which one to replace.
 
 Every file is decrypted and encrypted again in memory first, so when one fails,
-nothing has changed. After an interruption every file can still be read, and
-running the same command again finishes the job. The old key is never deleted, and
-nothing is committed.
+nothing has changed. Then mate says what it will change and asks before it does;
+--yes skips that question, and is needed without a terminal.
+
+After an interruption every file can still be read, and running the same command
+again finishes the job. The old key is never deleted, and nothing is committed.
 
 ```
 mate rekey [key] [flags]
@@ -43,6 +45,7 @@ mate rekey [key] [flags]
       --dry-run    list the files that would be re-encrypted, and change nothing
       --generate   create a post-quantum age key and switch to it
   -h, --help       help for rekey
+  -y, --yes        make the changes without asking
 ```
 
 ## Options inherited from parent commands

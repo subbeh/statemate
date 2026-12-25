@@ -156,6 +156,8 @@ one, replaces the old key under `recipients` in `mate.yaml`, and re-encrypts eve
 `#enc` file, for all profiles, and the secrets cache. The files are never on disk
 unencrypted. When one of them cannot be decrypted, nothing changes. If the run is
 interrupted, everything can still be read, and the same command finishes the job.
+Before it changes anything, mate says what it will do and asks; `--yes` skips the
+question, and is needed without a terminal.
 
 Then back up the new key as in [step 3](#3-back-up-the-private-key) above, put it on
 your other machines, and commit. Until the next `mate apply`, `mate status` lists the
@@ -177,8 +179,8 @@ mate rekey 0123456789ABCDEF0123456789ABCDEF01234567   # a full gpg fingerprint
   so that older files can be read, and `encrypt_with` names the new tool. For a gpg
   key, mate encrypts and decrypts one test message first, which may ask for the PIN.
 - **With several recipients**, mate asks which one to replace. When the new key cannot
-  stand next to the others, as with a post-quantum key and classic ones, it offers to
-  replace them all.
+  stand next to the others, as with a post-quantum key and classic ones, it replaces
+  them all, and says so before it asks to continue.
 - **With `identity_command`**, `mate rekey --generate` only writes the new key to a
   file. Store it so that the command prints both keys, then run `mate rekey` with the
   new public key. The output spells out the steps.
