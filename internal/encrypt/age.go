@@ -52,7 +52,7 @@ func NewAgeEncryptor(identitySource string, identityCommand string, recipientStr
 	for _, r := range recipientStrs {
 		// age only refuses a mix when encrypting, which in mate edit is after the
 		// user has made their changes.
-		if isPostQuantum(r) != isPostQuantum(recipientStrs[0]) {
+		if IsPostQuantum(r) != IsPostQuantum(recipientStrs[0]) {
 			return nil, errors.New("recipients mix post-quantum (age1pq1…) and classic (age1…) keys, which age does not allow: use one kind for all of them")
 		}
 		recipient, err := parseRecipient(r)
@@ -65,12 +65,13 @@ func NewAgeEncryptor(identitySource string, identityCommand string, recipientStr
 	return enc, nil
 }
 
-func isPostQuantum(recipient string) bool {
+// IsPostQuantum reports whether an age public key is of the post-quantum kind.
+func IsPostQuantum(recipient string) bool {
 	return strings.HasPrefix(recipient, "age1pq1")
 }
 
 func parseRecipient(s string) (age.Recipient, error) {
-	if isPostQuantum(s) {
+	if IsPostQuantum(s) {
 		return age.ParseHybridRecipient(s)
 	}
 	return age.ParseX25519Recipient(s)
@@ -190,6 +191,39 @@ func (e *AgeEncryptor) EncryptToIdentity(plaintext []byte) ([]byte, error) {
 		return nil, fmt.Errorf("no identity configured that can be encrypted to")
 	}
 	return (&AgeEncryptor{recipients: recipients}).Encrypt(plaintext)
+}
+
+// ForKey returns an encryptor to recipients that decrypts with the identity of the
+// public key alone, which must be one of the configured identities.
+func (e *AgeEncryptor) ForKey(key string, recipients []string) (*AgeEncryptor, error) {
+	next, err := NewAgeEncryptor("", "", recipients)
+	if err != nil {
+		return nil, err
+	}
+	if !e.CanDecrypt() {
+		return nil, errors.New("no age identity is configured")
+	}
+	identities, err := e.identities()
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range identities {
+		if publicKey(id) == key {
+			next.identities = func() ([]age.Identity, error) { return []age.Identity{id}, nil }
+			return next, nil
+		}
+	}
+	return nil, errors.New("the configured age identity does not hold its private key")
+}
+
+func publicKey(id age.Identity) string {
+	switch id := id.(type) {
+	case *age.X25519Identity:
+		return id.Recipient().String()
+	case *age.HybridIdentity:
+		return id.Recipient().String()
+	}
+	return ""
 }
 
 func (e *AgeEncryptor) DecryptFile(path string) ([]byte, error) {

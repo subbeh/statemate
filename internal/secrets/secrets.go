@@ -417,6 +417,22 @@ func (m *Manager) saveCache() error {
 	return os.WriteFile(m.cachePath, ciphertext, 0600)
 }
 
+// Rekey reads the cache with the current key. The function it returns writes the
+// cache again with the key of enc, and does nothing when there is no cache.
+func (m *Manager) Rekey() (func(enc *encrypt.Encryptor) error, error) {
+	err := m.loadCache()
+	if errors.Is(err, errNoCache) || errors.Is(err, ErrNoIdentity) {
+		return func(*encrypt.Encryptor) error { return nil }, nil
+	}
+	if err != nil {
+		return nil, withFix(err)
+	}
+	return func(enc *encrypt.Encryptor) error {
+		m.enc = enc
+		return m.saveCache()
+	}, nil
+}
+
 type FetchResult struct {
 	Total     int
 	Changed   int
