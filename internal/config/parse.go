@@ -38,7 +38,11 @@ func parseFile(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading config: %w", err)
 	}
+	return parseData(path, data)
+}
 
+// parseData parses data as the contents of the config file at path.
+func parseData(path string, data []byte) (*Config, error) {
 	cfg := &Config{}
 	cfg.sourceDir = filepath.Dir(path)
 

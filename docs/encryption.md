@@ -121,10 +121,11 @@ profile, so it is caught before the secret is committed. To fix it, remove
 
 Each machine can have its own key; list every public key under `recipients`.
 Files are encrypted to the recipients at the time they are encrypted, so after
-adding a key, re-encrypt existing files for the new machine to read them:
+adding a key, re-encrypt existing files for the new machine to read them. Naming a
+recipient that is already listed, and whose key this machine has, does just that:
 
 ```bash
-mate decrypt path/to/file#enc && mate encrypt path/to/file
+mate rekey age1pq1…
 ```
 
 The keys must all be post-quantum or all classic: age refuses to mix them, so
@@ -142,37 +143,46 @@ age: warning: the encrypted file could be decrypted by a future quantum computer
 ```
 
 The warning is harmless: the file still decrypts. It goes away once the file is
-encrypted to a post-quantum key. To replace a key, for this or any other reason:
+encrypted to a post-quantum key. To replace a key, for this or any other reason,
+commit or set aside other changes and run:
 
-1. Commit or set aside other changes, then create the new key and add it to the
-   key file, next to the old one:
+```bash
+mate rekey --generate --dry-run   # lists the files
+mate rekey --generate
+```
 
-    ```bash
-    age-keygen -o ~/new-key.txt
-    cat ~/new-key.txt >> ~/.config/statemate/key.txt
-    ```
+This creates a post-quantum age key, adds it to the `identity` file next to the old
+one, replaces the old key under `recipients` in `mate.yaml`, and re-encrypts every
+`#enc` file, for all profiles, and the secrets cache. The files are never on disk
+unencrypted. When one of them cannot be decrypted, nothing changes. If the run is
+interrupted, everything can still be read, and the same command finishes the job.
 
-    With `identity_command`, put the old key and the new one in a file instead, and
-    export `STATEMATE_KEY_FILE` with its path until step 4.
+Then back up the new key as in [step 3](#3-back-up-the-private-key) above, put it on
+your other machines, and commit.
 
-2. In `mate.yaml`, replace the old key under `recipients`. Going from classic to
-   post-quantum, replace all of them at once.
+To switch to a key that exists already, name it. mate must be able to decrypt with it
+on this machine, so an age key has to be in the `identity` file first, next to the old
+one, and a gpg key in the keyring or on a card:
 
-3. Re-encrypt every `#enc` file, from the root of the repository, in bash or zsh:
+```bash
+mate rekey age1pq1…                                   # an age public key
+mate rekey 0123456789ABCDEF0123456789ABCDEF01234567   # a full gpg fingerprint
+```
 
-    ```bash
-    git ls-files -z '*#enc*' | while IFS= read -r -d '' f; do
-      mate decrypt "$f" </dev/null && mate encrypt "${f/\#enc/}" </dev/null
-    done
-    ```
-
-    `#enc` moves to the end of a name that has other attributes after it. If a file
-    fails, fix that before you commit, so that no plaintext is committed.
-
-4. Back up the new key as in [step 3](#3-back-up-the-private-key) above and put it on
-   your other machines. Then remove the old key from the key file, or have
-   `identity_command` print the new one, and delete the temporary copies. The next
-   `mate secrets update` replaces a secrets cache that the new key cannot read.
+- **From age to gpg, or back**, works the same way. The old block stays in `mate.yaml`
+  so that older files can be read, and `encrypt_with` names the new tool. For a gpg
+  key, mate encrypts and decrypts one test message first, which may ask for the PIN.
+- **With several recipients**, mate asks which one to replace. When the new key cannot
+  stand next to the others, as with a post-quantum key and classic ones, it offers to
+  replace them all.
+- **With `identity_command`**, `mate rekey --generate` only writes the new key to a
+  file. Store it so that the command prints both keys, then run `mate rekey` with the
+  new public key. The output spells out the steps.
+- **With `STATEMATE_KEY_FILE` set**, the new key goes in that file. Put it where
+  `mate.yaml` looks for it too.
+- **With `age`, `gpg` or `encrypt_with` in the
+  [local config](configuration.md#local-config)**, `mate rekey` stops, since those
+  replace what `mate.yaml` says.
 
 Keep the old key somewhere safe to read old commits. Changing keys does not protect
 what is already in git history: anyone with the old key can still decrypt it, so if
@@ -279,6 +289,7 @@ the YAML block scalar. See [`generate`](configuration.md#generate).
 | Deploying, `mate cat`, `mate eval` on an `#enc` file | `identity` or `identity_command` |
 | `mate edit` on an `#enc` file | both |
 | `mate secrets update`, and the secrets cache in general | `identity` or `identity_command`, plus `bw` |
+| `mate rekey` | the old key and the new one |
 | Importing into an `#enc` source ([`#import`](attributes.md#import)) | `recipients` |
 
 With gpg, `gpg.recipients` stands in for the identity and the recipients, as long as

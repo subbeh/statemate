@@ -52,6 +52,7 @@ Use "mate [command] --help" for more information about a command.
 * [mate managed](mate_managed.md)	 - List all managed files
 * [mate packages](mate_packages.md)	 - Manage packages
 * [mate profile](mate_profile.md)	 - Show active profile
+* [mate rekey](mate_rekey.md)	 - Replace the age or gpg key
 * [mate rename](mate_rename.md)	 - Rename a managed file
 * [mate scripts](mate_scripts.md)	 - Manage scripts
 * [mate secrets](mate_secrets.md)	 - Manage secrets

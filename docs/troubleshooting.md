@@ -214,7 +214,7 @@ The file is appended to, so it keeps earlier runs. The levels are:
 
 - `info` (the default): an audit log of what changed -- each target file
   written (`wrote`), moved or removed, each change to the source tree (`source`,
-  with `action=add`, `edit`, `rename`, `encrypt`, `decrypt`, `import` or
+  with `action=add`, `edit`, `rename`, `encrypt`, `decrypt`, `rekey`, `import` or
   `delete`), each `forget`, each secrets update that changed a secret, each
   script and hook that ran, each package installed or uninstalled, and the
   error a run ended with. A
