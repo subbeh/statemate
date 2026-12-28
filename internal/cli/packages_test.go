@@ -64,6 +64,21 @@ func answerPrompts(t *testing.T, keys string) {
 	withStdin(t, keys)
 }
 
+// --short is polled by status bars and prints no packages, so it asks no manager.
+func TestStatusShort_RunsNoPackageManager(t *testing.T) {
+	r := newHookRepo(t, "sources: [app]\npackages: [foo: pacman]\n")
+	bin := fakeManagers(t, r)
+	writeFile(t, filepath.Join(bin, "pacman"), "#!/bin/sh\ntouch \"$MARKS/queried\"\n", 0755)
+
+	runStatusOutput(t, "--short")
+	if r.ran("queried") {
+		t.Error("status --short ran pacman")
+	}
+	if out := runStatusOutput(t); !r.ran("queried") || !strings.Contains(out, "foo") {
+		t.Errorf("status should report the missing package, got %q", out)
+	}
+}
+
 // A failed install names its manager and does not keep the others from theirs, but
 // hooks and scripts, which may need the package, wait for the next apply.
 func TestPackages_FailedInstall(t *testing.T) {

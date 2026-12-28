@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mate notify` sends one desktop notification when `mate status --short` goes from nothing to do to something to do, for machines without a status bar. It checks once and exits, so run it from a systemd user timer or a launchd agent. See [Notify when something changes](docs/tips.md#notify-when-something-changes)
 
 ### Changed
+- `mate status --short` no longer checks packages, which it never printed, so it runs no package manager and is faster to poll from a status bar. The "not checking packages" warnings no longer appear with it
 - `mate profile` shows the profiles the active one extends on a line of their own, `Extends: base, macos`, where it printed `Profile: base > macos > work`
 
 ### Security
