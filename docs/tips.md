@@ -259,6 +259,90 @@ else
 fi
 ```
 
+## Notify when something changes
+
+Without a status bar, `mate notify` can tell you that there is something to apply.
+It checks once for what `mate status --short` reports, and sends one desktop
+notification when there is something to do and the previous run found nothing. The
+first run only records the status. Later runs stay quiet until everything has been
+up to date again.
+
+It uses `notify-send` on Linux and `osascript` on macOS. When a run fails, it exits
+non-zero, sends nothing and does not count as the previous run.
+
+An `#always` script is pending on every run, so in a repository that has one, there
+is always something to do and `mate notify` never sends anything.
+
+Run it from a timer, which you can deploy like any other file. The timer does not
+read your shell's startup files, so set what `mate` needs from them, such as
+`STATEMATE_DIR` or a longer `PATH`, in the unit or agent itself. Use the path that
+`command -v mate` prints.
+
+### Linux: systemd user timer
+
+```ini
+# systemd/.config/systemd/user/mate-notify.service
+[Unit]
+Description=Notify when statemate has something to apply
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/mate notify
+```
+
+```ini
+# systemd/.config/systemd/user/mate-notify.timer
+[Unit]
+Description=Run mate notify every 15 minutes
+
+[Timer]
+OnStartupSec=5min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+```
+
+After `mate apply`, enable it once:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now mate-notify.timer
+journalctl --user -u mate-notify    # why a run failed
+```
+
+### macOS: launchd agent
+
+launchd does not expand `~`, so this one is a template:
+
+```xml
+<!-- launchd/Library/LaunchAgents/statemate.notify.plist#tmpl#profile:macos -->
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>statemate.notify</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ .HomeDir }}/.local/bin/mate</string>
+    <string>notify</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>StandardErrorPath</key>
+  <string>{{ .HomeDir }}/Library/Logs/mate-notify.log</string>
+</dict>
+</plist>
+```
+
+The first line only names the file: leave it out, since `<?xml` must come first.
+After `mate apply`, load the agent once:
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/statemate.notify.plist
+```
+
 ## Read `mate` from a script
 
 `mate status`, `mate managed`, `mate packages list`, `mate scripts list` and
