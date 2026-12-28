@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `mate rekey` replaces the key that `#enc` files are encrypted to. `mate rekey --generate` creates a post-quantum age key and adds it to the identity file, and `mate rekey <key>` switches to an existing age or gpg key. It changes the recipients in `mate.yaml`, and re-encrypts every `#enc` file and the secrets cache without writing them to disk unencrypted. It says what it will change and asks before it does, unless you pass `--yes`. When a file cannot be decrypted nothing changes, and an interrupted run is finished by running it again. `--dry-run` lists the files. See [Changing keys](docs/encryption.md#changing-keys)
+- A profile can extend several others: `extends: [workstation, linux]`. Parents apply from left to right, so for variables the later one wins, and a profile reached through two parents counts once. `extends: base` works as before. See [Inheritance](docs/configuration.md#inheritance)
+
+### Changed
+- `mate profile` shows the profiles the active one extends on a line of their own, `Extends: base, macos`, where it printed `Profile: base > macos > work`
 
 ## [0.10.0] - 2026-12-25
 

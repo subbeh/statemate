@@ -76,3 +76,17 @@ func TestProfileReportsEnvironmentVariable(t *testing.T) {
 		t.Errorf("expected the profile from STATEMATE_PROFILE, got:\n%s", out)
 	}
 }
+
+func TestProfileListsEveryParent(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	cfgPath := filepath.Join(t.TempDir(), "mate.yaml")
+	cfg := "profiles:\n  workstation: {}\n  linux: {}\n  personal: {extends: [workstation, linux]}\n"
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := runProfileCapture(t, cfgPath, "personal")
+	if !strings.Contains(out, "Profile: personal\nExtends: workstation, linux\n") {
+		t.Errorf("expected the profile and both parents, got:\n%s", out)
+	}
+}
