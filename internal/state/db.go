@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS audit_runs (
 	args TEXT NOT NULL,
 	changes TEXT NOT NULL
 );
+
+-- One row: whether the last mate notify found something to do.
+CREATE TABLE IF NOT EXISTS notify_state (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	dirty INTEGER NOT NULL
+);
 `
 
 func Open(path string) (*DB, error) {

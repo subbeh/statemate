@@ -50,6 +50,7 @@ Use "mate [command] --help" for more information about a command.
 * [mate hooks](mate_hooks.md)	 - Manage hooks
 * [mate init](mate_init.md)	 - Set up this machine from a repository, or start a new one
 * [mate managed](mate_managed.md)	 - List all managed files
+* [mate notify](mate_notify.md)	 - Send a desktop notification when there is something to apply
 * [mate packages](mate_packages.md)	 - Manage packages
 * [mate profile](mate_profile.md)	 - Show active profile
 * [mate rekey](mate_rekey.md)	 - Replace the age or gpg key

@@ -16,6 +16,7 @@ import (
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
 	"github.com/subbeh/statemate/internal/source"
+	"github.com/subbeh/statemate/internal/state"
 	"github.com/subbeh/statemate/internal/target"
 	"github.com/subbeh/statemate/internal/util"
 )
@@ -95,26 +96,13 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 	changes := result.Changes
 
-	discoverer := scripts.NewDiscoverer(cfg.SourceDir(), sourcePaths)
-	allScripts, err := discoverer.Discover()
+	allScripts, pendingScripts, err := findScripts(env, db, changes)
 	if err != nil {
-		return fmt.Errorf("discovering scripts: %w", err)
+		return err
 	}
-
-	profileChain := env.Chain
-	pendingScripts, err := scripts.PendingScripts(
-		allScripts.Automatic().ByProfile(profileChain), db, changedSources(result.Changes))
+	pendingSecrets, err := countPendingSecrets(env)
 	if err != nil {
-		return fmt.Errorf("checking pending scripts: %w", err)
-	}
-
-	var pendingSecrets int
-	if env.Secrets != nil {
-		missing, err := env.Secrets.Missing(env.References(plan.Scope{}).Items)
-		if err != nil && !errors.Is(err, secrets.ErrUnreadableCache) {
-			return err
-		}
-		pendingSecrets = len(missing)
+		return err
 	}
 
 	// Missing packages are informational only -- a package manager being
@@ -183,7 +171,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("reading pending hooks: %w", err)
 	}
-	pendingHooks := hookSet.WithPending(hookSet.Trigger(hookChanges(written, sourcePaths), profileChain), leftPending, profileChain)
+	pendingHooks := hookSet.WithPending(hookSet.Trigger(hookChanges(written, sourcePaths), env.Chain), leftPending, env.Chain)
 
 	if asJSON {
 		payload := statusJSON{
@@ -233,7 +221,11 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	if short {
-		return printShortStatus(filteredChanges, orphans, pendingScripts, pendingSecrets)
+		// No changes = no output (for statusline to hide)
+		if line := shortStatus(filteredChanges, orphans, pendingScripts, pendingSecrets); line != "" {
+			fmt.Println(line)
+		}
+		return nil
 	}
 
 	if len(filteredChanges) == 0 && len(orphans) == 0 && len(pendingScripts) == 0 &&
@@ -323,7 +315,32 @@ func printChanges(changes []*target.Change) {
 	}
 }
 
-func printShortStatus(changes []*target.Change, orphans []string, pending scripts.Scripts, pendingSecrets int) error {
+// findScripts returns every script, and the ones the next apply would run.
+func findScripts(env *plan.Env, db *state.DB, changes []*target.Change) (all, pending scripts.Scripts, err error) {
+	all, err = scripts.NewDiscoverer(env.Config.SourceDir(), env.SourcePaths).Discover()
+	if err != nil {
+		return nil, nil, fmt.Errorf("discovering scripts: %w", err)
+	}
+	pending, err = scripts.PendingScripts(all.Automatic().ByProfile(env.Chain), db, changedSources(changes))
+	if err != nil {
+		return nil, nil, fmt.Errorf("checking pending scripts: %w", err)
+	}
+	return all, pending, nil
+}
+
+func countPendingSecrets(env *plan.Env) (int, error) {
+	if env.Secrets == nil {
+		return 0, nil
+	}
+	missing, err := env.Secrets.Missing(env.References(plan.Scope{}).Items)
+	if err != nil && !errors.Is(err, secrets.ErrUnreadableCache) {
+		return 0, err
+	}
+	return len(missing), nil
+}
+
+// shortStatus is the --short line, empty when there is nothing to do.
+func shortStatus(changes []*target.Change, orphans []string, pending scripts.Scripts, pendingSecrets int) string {
 	var added, modified, conflicts, imports int
 	for _, c := range changes {
 		switch c.Status {
@@ -336,12 +353,6 @@ func printShortStatus(changes []*target.Change, orphans []string, pending script
 		case target.StatusImport:
 			imports++
 		}
-	}
-
-	// No changes = no output (for statusline to hide)
-	if added == 0 && modified == 0 && conflicts == 0 && imports == 0 &&
-		len(orphans) == 0 && len(pending) == 0 && pendingSecrets == 0 {
-		return nil
 	}
 
 	var parts []string
@@ -367,8 +378,7 @@ func printShortStatus(changes []*target.Change, orphans []string, pending script
 		parts = append(parts, fmt.Sprintf("s%d", pendingSecrets))
 	}
 
-	fmt.Println(strings.Join(parts, " "))
-	return nil
+	return strings.Join(parts, " ")
 }
 
 func extractSourceDir(entry *source.Entry) string {

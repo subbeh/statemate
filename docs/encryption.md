@@ -215,7 +215,7 @@ public key first, and for a card run `gpg --card-status` once with it plugged in
 - **Touch.** `mate apply`, `status` and `diff` decrypt each `#enc` file they look at.
   If your YubiKey asks for a touch each time, `ykman openpgp keys set-touch dec cached`
   makes one touch last 15 seconds. Don't run `mate status` in the background, as in a
-  [status bar](tips.md#status-in-your-status-bar): each refresh can ask for the PIN or a touch.
+  [status bar](tips.md#status-in-your-status-bar) or a [timer](tips.md#notify-when-something-changes): each refresh can ask for the PIN or a touch.
 - **Backup.** A key that exists only on a card is lost with the card. Keep a copy, or
   list a second recipient.
 
