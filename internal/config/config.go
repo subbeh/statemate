@@ -20,6 +20,7 @@ type Config struct {
 	KeePassXC     *KeePassXCConfig    `yaml:"keepassxc" toml:"keepassxc"`
 	Variables     map[string]any      `yaml:"variables" toml:"variables"`
 	VarFiles      []string            `yaml:"var_files" toml:"var_files"`
+	Env           map[string]string   `yaml:"env" toml:"env"`
 	Packages     PackageList  `yaml:"packages" toml:"packages"`
 	Include      []string     `yaml:"include" toml:"include"`
 	Ignore       []string     `yaml:"ignore" toml:"ignore"`
@@ -146,6 +147,7 @@ type Profile struct {
 	Packages  PackageList    `yaml:"packages" toml:"packages"`
 	Include   []string       `yaml:"include" toml:"include"`
 	Variables map[string]any `yaml:"variables" toml:"variables"`
+	Env       map[string]string `yaml:"env" toml:"env"`
 
 	// Init is only valid at the root; it is read so 'mate check' can warn.
 	Init any `yaml:"init" toml:"init"`

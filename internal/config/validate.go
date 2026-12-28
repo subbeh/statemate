@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
+
+	"github.com/subbeh/statemate/internal/util"
 )
 
 // gpgFingerprint leaves out names and short key IDs, which anyone can make a key for.
@@ -35,9 +38,16 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if err := validateEnv(c.Env); err != nil {
+		return err
+	}
+
 	for name, profile := range c.Profiles {
 		if profile == nil {
 			continue
+		}
+		if err := validateEnv(profile.Env); err != nil {
+			return fmt.Errorf("profile %q: %w", name, err)
 		}
 		for _, parent := range profile.Extends {
 			if _, ok := c.Profiles[parent]; !ok {
@@ -53,6 +63,23 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	return nil
+}
+
+// validateEnv rejects the variables mate itself reads before env is set. Commands
+// that do not load the config would go on using the old value, such as another
+// state database, and a mate started from a script would use the new one.
+func validateEnv(env map[string]string) error {
+	for name := range env {
+		switch {
+		case name == "STATEMATE_DIR":
+			return fmt.Errorf("env cannot set %s: set source_dir in %s instead", name, util.ShortenPath(LocalConfigPath()))
+		case strings.HasPrefix(name, "STATEMATE_"):
+			return fmt.Errorf("env cannot set %s: mate reads STATEMATE_ variables before it knows the profile", name)
+		case name == "HOME", name == "XDG_CONFIG_HOME", name == "XDG_DATA_HOME", name == "XDG_STATE_HOME":
+			return fmt.Errorf("env cannot set %s: mate finds its own files with it", name)
+		}
+	}
 	return nil
 }
 

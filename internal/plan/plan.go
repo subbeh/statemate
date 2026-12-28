@@ -38,8 +38,8 @@ type Env struct {
 	cfgPath string
 }
 
-// LoadConfig loads and validates the config at cfgPath, and detects the profile
-// when profileName is empty.
+// LoadConfig loads and validates the config at cfgPath, detects the profile when
+// profileName is empty, and sets the env of both on this process.
 func LoadConfig(cfgPath, profileName string, opts ...config.LoadOption) (*config.Config, string, error) {
 	cfg, err := config.Load(cfgPath, opts...)
 	if err != nil {
@@ -50,6 +50,9 @@ func LoadConfig(cfgPath, profileName string, opts ...config.LoadOption) (*config
 	}
 	if profileName == "" {
 		profileName = profile.Detect(cfg)
+	}
+	if err := setEnv(cfg, profileName); err != nil {
+		return nil, "", err
 	}
 	return cfg, profileName, nil
 }

@@ -190,6 +190,30 @@ func TestValidateInvalidExtends(t *testing.T) {
 	}
 }
 
+func TestEnvTOMLAndReservedNames(t *testing.T) {
+	cfg, err := parseData("mate.toml", []byte("[env]\nA = \"top\"\n[profiles.work.env]\nB = \"work\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Env["A"] != "top" || cfg.Profiles["work"].Env["B"] != "work" {
+		t.Errorf("env parsed wrong: %v, %v", cfg.Env, cfg.Profiles["work"].Env)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+
+	for name, hint := range map[string]string{"STATEMATE_DIR": "source_dir", "STATEMATE_PROFILE": "", "HOME": "", "XDG_DATA_HOME": ""} {
+		env := map[string]string{name: "x"}
+		if err := (&Config{Env: env}).Validate(); err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), hint) {
+			t.Errorf("%s at the top level: got %v", name, err)
+		}
+		err := (&Config{Profiles: map[string]*Profile{"work": {Env: env}}}).Validate()
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), `"work"`) {
+			t.Errorf("%s in a profile: got %v", name, err)
+		}
+	}
+}
+
 func TestValidateInvalidDetectionMode(t *testing.T) {
 	cfg := &Config{
 		Sources: []string{"."},

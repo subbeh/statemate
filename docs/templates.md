@@ -51,7 +51,7 @@ values inside a block scalar, which need [`indent`](#statemates-own).
 | `.Username` | `$USER`, falling back to `$USERNAME` |
 | `.SourceDir` | Absolute path of the directory containing `mate.yaml` |
 | `.Vars` | Map of your own variables |
-| `.Env` | Map of environment variables |
+| `.Env` | Map of environment variables, including those that [`env`](configuration.md#env) sets |
 | `.Files` | In a hook's `run:` only: the target paths that triggered it |
 
 `.Vars` is assembled from, in order of increasing precedence:
@@ -148,7 +148,7 @@ Three names exist in both, and statemate's win:
 
 | Function | Difference |
 |----------|------------|
-| `env` | Reads `.Env`, a snapshot of the environment taken when `mate` starts; returns `""` if unset |
+| `env` | Reads `.Env`, a snapshot of the environment taken when `mate` starts, with [`env`](configuration.md#env) applied; returns `""` if unset |
 | `default` | Substitutes only for `nil` and `""`; sprig's also replaces `0` and `false` |
 | `indent` | Leaves blank lines unpadded, where sprig's pads every line |
 

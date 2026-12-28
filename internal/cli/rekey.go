@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/subbeh/statemate/internal/config"
 	"github.com/subbeh/statemate/internal/encrypt"
+	"github.com/subbeh/statemate/internal/plan"
 	"github.com/subbeh/statemate/internal/profile"
 	"github.com/subbeh/statemate/internal/scripts"
 	"github.com/subbeh/statemate/internal/secrets"
@@ -80,12 +81,11 @@ func runRekey(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	cfg, err := config.Load(cfgPath)
+	// The profile's env may be what gpg or identity_command needs.
+	profileName, _ := cmd.Flags().GetString("profile")
+	cfg, _, err := plan.LoadConfig(cfgPath, profileName)
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("invalid config: %w", err)
+		return err
 	}
 	if config.LocalKeys() {
 		return fmt.Errorf("%s sets age, gpg or encrypt_with, which replaces what mate.yaml says: change the key by hand", util.ShortenPath(config.LocalConfigPath()))
