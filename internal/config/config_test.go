@@ -214,6 +214,21 @@ func TestEnvTOMLAndReservedNames(t *testing.T) {
 	}
 }
 
+func TestValidateEnvReferences(t *testing.T) {
+	for value, ok := range map[string]bool{
+		"${A}/$B:${_C1}": true, "$${A:-b}": true,
+		"${A:-$HOME/.local}/npm": false, "${A%/}": false, "${}": false, "${A": false, "$$${A:-b}": false,
+	} {
+		err := (&Config{Profiles: map[string]*Profile{"work": {Env: map[string]string{"KEY": value}}}}).Validate()
+		if ok && err != nil {
+			t.Errorf("%s: %v", value, err)
+		}
+		if !ok && (err == nil || !strings.Contains(err.Error(), "KEY") || !strings.Contains(err.Error(), `"work"`)) {
+			t.Errorf("%s: want an error naming the key and the profile, got %v", value, err)
+		}
+	}
+}
+
 func TestValidateInvalidDetectionMode(t *testing.T) {
 	cfg := &Config{
 		Sources: []string{"."},

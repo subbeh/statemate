@@ -220,7 +220,8 @@ the one in your shell.
 
 `~` expands at the start of a value and after each `:`. `$VAR` and `${VAR}` expand to
 the value in the environment you started mate in, so one entry cannot use another. An
-unset variable expands to nothing. Values are not templates.
+unset variable expands to nothing. `$$` is a literal `$`. Any other `${...}`, such as
+`${VAR:-default}`, is an error. Values are not templates.
 
 These names are an error, because mate reads them itself before it knows the profile:
 

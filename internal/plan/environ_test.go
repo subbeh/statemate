@@ -23,7 +23,7 @@ profiles:
     env:
       T_CHILD: devbox
       T_OTHER: $T_CHILD/${T_CHILD}
-      T_LITERAL: a~/b
+      T_LITERAL: a~/b$$T_CHILD$${T_CHILD:-x}
       PATH: ~/bin:~:$PATH
 `})
 	t.Setenv("PATH", "/usr/bin:/bin")
@@ -43,7 +43,7 @@ profiles:
 			"T_PARENT":  "linux",
 			"T_CHILD":   "devbox",
 			"T_OTHER":   "shell/shell",
-			"T_LITERAL": "a~/b",
+			"T_LITERAL": "a~/b$T_CHILD${T_CHILD:-x}",
 			"PATH":      home + "/bin:" + home + ":/usr/bin:/bin",
 		} {
 			if got := os.Getenv(name); got != want {

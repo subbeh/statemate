@@ -55,16 +55,23 @@ func setEnv(cfg *config.Config, profileName string) error {
 	return nil
 }
 
-// expandEnvValue expands $VAR and ${VAR}, and ~ at the start and after each colon.
+// expandEnvValue expands $VAR, ${VAR} and $$ (a literal $), and ~ at the start and
+// after each colon. Config.Validate has rejected any ${...} that holds a colon.
 func expandEnvValue(value string) string {
 	home, _ := os.UserHomeDir()
+	lookup := func(name string) string {
+		if name == "$" {
+			return "$"
+		}
+		return os.Getenv(name)
+	}
 	parts := strings.Split(value, ":")
 	for i, part := range parts {
 		prefix := ""
 		if part == "~" || strings.HasPrefix(part, "~/") {
 			prefix, part = home, part[1:]
 		}
-		parts[i] = prefix + os.Expand(part, os.Getenv)
+		parts[i] = prefix + os.Expand(part, lookup)
 	}
 	return strings.Join(parts, ":")
 }

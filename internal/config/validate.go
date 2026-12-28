@@ -66,11 +66,23 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// validateEnv rejects the variables mate itself reads before env is set. Commands
-// that do not load the config would go on using the old value, such as another
-// state database, and a mate started from a script would use the new one.
+// envRef matches $$, which is a literal $, and any ${...}, closed or not.
+var (
+	envRef      = regexp.MustCompile(`\$\$|\$\{[^}]*\}?`)
+	plainEnvRef = regexp.MustCompile(`^\$(\$|\{[A-Za-z_][A-Za-z0-9_]*\})$`)
+)
+
+// validateEnv rejects ${...} forms that are not a plain name, and the variables mate
+// itself reads before env is set. Commands that do not load the config would go on
+// using the old value of those, such as another state database, and a mate started
+// from a script would use the new one.
 func validateEnv(env map[string]string) error {
-	for name := range env {
+	for name, value := range env {
+		for _, ref := range envRef.FindAllString(value, -1) {
+			if !plainEnvRef.MatchString(ref) {
+				return fmt.Errorf("env %s: only a plain ${VAR} works, without a default or other shell syntax (write $$ for a literal $)", name)
+			}
+		}
 		switch {
 		case name == "STATEMATE_DIR":
 			return fmt.Errorf("env cannot set %s: set source_dir in %s instead", name, util.ShortenPath(LocalConfigPath()))
