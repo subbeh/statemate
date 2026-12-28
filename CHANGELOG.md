@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `mate rekey` replaces the key that `#enc` files are encrypted to. `mate rekey --generate` creates a post-quantum age key and adds it to the identity file, and `mate rekey <key>` switches to an existing age or gpg key. It changes the recipients in `mate.yaml`, and re-encrypts every `#enc` file and the secrets cache without writing them to disk unencrypted. It says what it will change and asks before it does, unless you pass `--yes`. When a file cannot be decrypted nothing changes, and an interrupted run is finished by running it again. `--dry-run` lists the files. See [Changing keys](docs/encryption.md#changing-keys)
 
+### Security
+- A source file that is a symlink, without `#link`, is deployed with the mode of the file it points to. It was deployed with mode 0777, so every user on the machine could read and change it. For an `#enc` file that was the decrypted secret. Files with a `#perm:` attribute or a `perm` default were not affected. `mate status` now lists the files that were deployed this way as modified, and the next `mate apply` corrects their mode. If other users have access to the machine, check the content of those files and replace the secrets in them. From now on the mode of such a file is checked like one with `#perm:`, so a mode you changed by hand is reset. A script deployed this way was always executable; it now needs the execute bit on the file the link points to, or `#perm:755`
+- `mate encrypt` and `mate decrypt` on such a symlink create the new source file with the mode of the file it points to. It got mode 0777 less your umask, usually 0755, which left the decrypted file readable for every user. Files they created earlier keep their mode: correct those with `chmod`
+
 ## [0.10.0] - 2026-12-25
 
 ### Added

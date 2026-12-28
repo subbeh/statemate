@@ -15,7 +15,9 @@ type Entry struct {
 	Name       string
 	Attrs      Attrs
 	IsDir      bool
-	Mode       os.FileMode
+	// Mode has the type of the source itself. For a symlink without #link, the
+	// permission bits are those of the file it points to.
+	Mode os.FileMode
 	// Pinned is set when a `targets` key names this entry's whole path.
 	Pinned bool
 

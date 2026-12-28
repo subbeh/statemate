@@ -99,8 +99,9 @@ what differs. Without a terminal to ask on, conflicts are left alone, the rest i
 applied, and the apply fails at the end, naming them.
 
 A mode difference counts as a change for files with a
-[`#perm:`](attributes.md#perm600) attribute (or a `perm` default): the file shows
-as modified and is fixed on apply. Without one, the mode is set when the file is
+[`#perm:`](attributes.md#perm600) attribute (or a `perm` default), and for files
+whose source is a symlink without `#link`: the file shows as modified and is fixed
+on apply. For other files, the mode is set when the file is
 written and not checked afterwards. Owner and group are never checked.
 
 ### Untracked targets

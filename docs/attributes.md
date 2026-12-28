@@ -218,6 +218,9 @@ Without this attribute the source file's own mode is used when the file is
 written, and the target's mode is not checked afterwards. With it, a target whose
 mode differs is reported as modified and corrected on apply.
 
+A source file that is a symlink, without [`#link`](#link), gets the mode of the
+file it points to, and its target's mode is always checked.
+
 A value that is not valid octal, such as `#perm:rw`, is an error.
 
 ## `#owner:user`

@@ -98,3 +98,31 @@ func TestHasEncryptedAttr(t *testing.T) {
 		}
 	}
 }
+
+// The new file got the mode of the link, 0777, which left the plaintext open.
+func TestEncryptDecrypt_SymlinkedSourceMode(t *testing.T) {
+	r := newRekeyRepo(t)
+	r.encrypted("../out/secret.age", "secret\n")
+	writeFile(t, filepath.Join(r.dir, "../out/plain"), "plain\n", 0600)
+	for link, to := range map[string]string{"app/a#enc": "../../out/secret.age", "app/b": "../../out/plain"} {
+		if err := os.Symlink(to, filepath.Join(r.dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range []struct{ command, source, created string }{
+		{"decrypt", "app/a#enc", "app/a"},
+		{"encrypt", "app/b", "app/b#enc"},
+	} {
+		if _, err := execute(t, c.command, filepath.Join(r.dir, c.source)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Lstat(filepath.Join(r.dir, c.created))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != 0600 {
+			t.Errorf("%s created %s with mode %v, want 0600", c.command, c.created, info.Mode())
+		}
+	}
+}
