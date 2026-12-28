@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,8 +52,8 @@ packages:
 		t.Errorf("expected sources=[nvim], got %v", cfg.Sources)
 	}
 
-	if cfg.Profiles["work"].Extends != "base" {
-		t.Errorf("expected work extends base, got %q", cfg.Profiles["work"].Extends)
+	if got := cfg.Profiles["work"].Extends; !slices.Equal(got, StringList{"base"}) {
+		t.Errorf("expected work extends base, got %q", got)
 	}
 
 	if cfg.Profiles["work"].Detection.Mode != "and" {
@@ -98,6 +99,27 @@ editor = "nvim"
 
 	if cfg.Variables["editor"] != "nvim" {
 		t.Errorf("expected editor=nvim, got %v", cfg.Variables["editor"])
+	}
+}
+
+func TestLoadExtendsList(t *testing.T) {
+	for name, content := range map[string]string{
+		"mate.yaml": "profiles:\n  a: {}\n  b: {}\n  c: {extends: [a, b]}\n",
+		"mate.toml": "[profiles.a]\n[profiles.b]\n[profiles.c]\nextends = [\"a\", \"b\"]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("Load failed: %v", err)
+			}
+			if got := cfg.Profiles["c"].Extends; !slices.Equal(got, StringList{"a", "b"}) {
+				t.Errorf("extends = %q, want [a b]", got)
+			}
+		})
 	}
 }
 
@@ -157,13 +179,14 @@ func TestValidateInvalidExtends(t *testing.T) {
 	cfg := &Config{
 		Sources: []string{"."},
 		Profiles: map[string]*Profile{
-			"work": {Extends: "nonexistent"},
+			"base": {},
+			"work": {Extends: StringList{"base", "nonexistent"}},
 		},
 	}
 
 	err := cfg.Validate()
-	if err == nil {
-		t.Error("expected validation error for invalid extends")
+	if err == nil || !strings.Contains(err.Error(), `"work" extends unknown profile "nonexistent"`) {
+		t.Errorf("expected an error naming the unknown parent, got %v", err)
 	}
 }
 

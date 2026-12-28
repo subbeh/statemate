@@ -75,6 +75,25 @@ To skip detection on one machine, put `profile: work` in that machine's
 child's variables winning where both define one. `detection` is not inherited,
 since each profile needs its own way to recognise its machine.
 
+### Combine an OS and a role
+
+A profile can extend several others. Put what every workstation shares in a
+profile of its own, next to the OS profiles:
+
+```yaml
+profiles:
+  workstation:                         # no detection: only there to be extended
+    sources: [kitty, ssh]
+  personal:
+    extends: [workstation, linux]
+  work:
+    extends: [workstation, macos]
+```
+
+A `#profile:workstation` file then deploys under both `personal` and `work`. For
+the order in which parents apply, see
+[Inheritance](configuration.md#inheritance).
+
 ## Deploy per-profile files
 
 When two machines need genuinely different versions of a file, keep both and tag

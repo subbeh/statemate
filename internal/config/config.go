@@ -140,7 +140,7 @@ func (c *Config) ResolveSourcePaths(sources []string) []string {
 }
 
 type Profile struct {
-	Extends   string         `yaml:"extends" toml:"extends"`
+	Extends   StringList     `yaml:"extends" toml:"extends"`
 	Sources   []string       `yaml:"sources" toml:"sources"`
 	Detection *Detection     `yaml:"detection" toml:"detection"`
 	Packages  PackageList    `yaml:"packages" toml:"packages"`

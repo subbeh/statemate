@@ -77,10 +77,9 @@ func runProfile(cmd *cobra.Command, args []string) error {
 
 	if profileName != "" {
 		chain := profile.InheritanceChain(cfg, profileName)
-		if len(chain) > 1 {
-			fmt.Printf("Profile: %s\n", strings.Join(chain, " > "))
-		} else {
-			fmt.Printf("Profile: %s\n", profileName)
+		fmt.Printf("Profile: %s\n", profileName)
+		if ancestors := chain[:len(chain)-1]; len(ancestors) > 0 {
+			fmt.Printf("Extends: %s\n", strings.Join(ancestors, ", "))
 		}
 		fmt.Printf("Source:  %s\n", source)
 		if source == profile.SourceDetected {

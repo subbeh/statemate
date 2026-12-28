@@ -3,6 +3,7 @@ package profile
 import (
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,7 +133,7 @@ func TestResolveInheritance(t *testing.T) {
 				},
 			},
 			"work": {
-				Extends: "base",
+				Extends: config.StringList{"base"},
 				Packages: config.PackageList{{Name: "slack"}},
 				Variables: map[string]any{
 					"editor": "nvim",
@@ -171,11 +172,11 @@ func TestResolveChainedInheritance(t *testing.T) {
 				Packages: config.PackageList{{Name: "git"}},
 			},
 			"dev": {
-				Extends: "base",
+				Extends: config.StringList{"base"},
 				Packages: config.PackageList{{Name: "neovim"}},
 			},
 			"work-dev": {
-				Extends: "dev",
+				Extends: config.StringList{"dev"},
 				Packages: config.PackageList{{Name: "slack"}},
 			},
 		},
@@ -235,7 +236,7 @@ func TestResolveSourcesDedupes(t *testing.T) {
 		Profiles: map[string]*config.Profile{
 			"linux": {},
 			"personal": {
-				Extends: "linux",
+				Extends: config.StringList{"linux"},
 				Sources: []string{"arch", "syncthing"},
 			},
 		},
@@ -273,4 +274,57 @@ func TestResolveSourcesDedupesGlobalList(t *testing.T) {
 	if len(sources) != len(want) || sources[0] != want[0] || sources[1] != want[1] {
 		t.Errorf("expected %v, got %v", want, sources)
 	}
+}
+
+// Parents apply left to right, each after its own ancestors, and an ancestor
+// they share counts once.
+func TestMultipleParents(t *testing.T) {
+	cfg := &config.Config{Profiles: map[string]*config.Profile{
+		"base":        {Sources: []string{"core"}, Variables: map[string]any{"a": "base", "b": "base", "c": "base", "d": "base"}},
+		"workstation": {Extends: config.StringList{"base"}, Sources: []string{"kitty"}, Variables: map[string]any{"b": "workstation", "c": "workstation", "d": "workstation"}},
+		"linux":       {Extends: config.StringList{"base"}, Sources: []string{"systemd"}, Variables: map[string]any{"c": "linux", "d": "linux"}},
+		"personal":    {Extends: config.StringList{"workstation", "linux"}, Sources: []string{"arch"}, Variables: map[string]any{"d": "personal"}},
+	}}
+
+	if got, want := InheritanceChain(cfg, "personal"), []string{"base", "workstation", "linux", "personal"}; !slices.Equal(got, want) {
+		t.Errorf("chain = %v, want %v", got, want)
+	}
+	if got, want := ResolveSources(cfg, "personal"), []string{"core", "kitty", "systemd", "arch"}; !slices.Equal(got, want) {
+		t.Errorf("sources = %v, want %v", got, want)
+	}
+	vars := Resolve(cfg, "personal").Variables
+	for name, want := range map[string]string{"a": "base", "b": "workstation", "c": "linux", "d": "personal"} {
+		if vars[name] != want {
+			t.Errorf("variable %s = %v, want %s", name, vars[name], want)
+		}
+	}
+}
+
+// Depth is the longest path up, whichever parent it goes through.
+func TestDetectionOrderMultipleParents(t *testing.T) {
+	cfg := &config.Config{Profiles: map[string]*config.Profile{
+		"workstation": {},
+		"linux":       {},
+		"dev":         {Extends: config.StringList{"linux"}},
+		"personal":    {Extends: config.StringList{"workstation", "linux"}},
+		"a-laptop":    {Extends: config.StringList{"workstation"}},
+		"z-deep":      {Extends: config.StringList{"workstation", "dev"}},
+	}}
+
+	want := []string{"z-deep", "a-laptop", "dev", "personal", "linux", "workstation"}
+	if got := sortByInheritanceDepth(cfg); !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
+func TestInheritanceCycleEnds(t *testing.T) {
+	cfg := &config.Config{Profiles: map[string]*config.Profile{
+		"a": {Extends: config.StringList{"b", "a"}},
+		"b": {Extends: config.StringList{"a"}},
+	}}
+
+	if got, want := InheritanceChain(cfg, "a"), []string{"b", "a"}; !slices.Equal(got, want) {
+		t.Errorf("chain = %v, want %v", got, want)
+	}
+	sortByInheritanceDepth(cfg)
 }

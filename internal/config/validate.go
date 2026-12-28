@@ -39,9 +39,9 @@ func (c *Config) Validate() error {
 		if profile == nil {
 			continue
 		}
-		if profile.Extends != "" {
-			if _, ok := c.Profiles[profile.Extends]; !ok {
-				return fmt.Errorf("profile %q extends unknown profile %q", name, profile.Extends)
+		for _, parent := range profile.Extends {
+			if _, ok := c.Profiles[parent]; !ok {
+				return fmt.Errorf("profile %q extends unknown profile %q", name, parent)
 			}
 		}
 		if err := validateDetection(profile.Detection); err != nil {

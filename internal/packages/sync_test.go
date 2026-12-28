@@ -307,8 +307,8 @@ func TestComputeSync_InheritsPackagesAlongExtendsChain(t *testing.T) {
 
 	cfg := &config.Config{Profiles: map[string]*config.Profile{
 		"base":  {Packages: brew("git")},
-		"mac":   {Extends: "base", Packages: brew("ripgrep")},
-		"work":  {Extends: "mac", Packages: brew("kubectl")},
+		"mac":   {Extends: config.StringList{"base"}, Packages: brew("ripgrep")},
+		"work":  {Extends: config.StringList{"mac"}, Packages: brew("kubectl")},
 		"other": {Packages: brew("unrelated")},
 	}}
 
@@ -429,7 +429,7 @@ func TestComputeSync_SortsByName(t *testing.T) {
 		Packages: brew("ripgrep"),
 		Profiles: map[string]*config.Profile{
 			"base": {Packages: brew("zsh")},
-			"work": {Extends: "base", Packages: brew("awk")},
+			"work": {Extends: config.StringList{"base"}, Packages: brew("awk")},
 		},
 	}
 	results, err := ComputeSync(cfg, "work", nil, WithExtras(true))

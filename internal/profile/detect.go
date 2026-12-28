@@ -173,7 +173,7 @@ func ResolveSources(cfg *config.Config, profileName string) []string {
 	sources := make([]string, len(cfg.Sources))
 	copy(sources, cfg.Sources)
 
-	chain := resolveInheritanceChain(cfg, profileName)
+	chain := InheritanceChain(cfg, profileName)
 
 	for _, pName := range chain {
 		p := cfg.Profiles[pName]
@@ -204,31 +204,43 @@ func dedupeSources(sources []string) []string {
 	return unique
 }
 
-// InheritanceChain returns the full chain of profiles from ancestors to the
-// given profile (e.g. ["macos", "work"] for profile "work" which extends "macos").
+// InheritanceChain returns the profile's ancestors followed by the profile
+// itself, in the order they apply: parents left to right, each after its own
+// ancestors and only once (e.g. ["macos", "work"] for "work" extending "macos").
 func InheritanceChain(cfg *config.Config, profileName string) []string {
-	return resolveInheritanceChain(cfg, profileName)
-}
-
-func resolveInheritanceChain(cfg *config.Config, profileName string) []string {
 	var chain []string
 	seen := make(map[string]bool)
 
-	current := profileName
-	for current != "" && !seen[current] {
-		seen[current] = true
-		p := cfg.Profiles[current]
-		if p == nil {
-			break
+	var visit func(name string)
+	visit = func(name string) {
+		if seen[name] {
+			return
 		}
-		if p.Extends != "" {
-			chain = append([]string{p.Extends}, chain...)
+		seen[name] = true
+		if p := cfg.Profiles[name]; p != nil {
+			for _, parent := range p.Extends {
+				visit(parent)
+			}
 		}
-		current = p.Extends
+		chain = append(chain, name)
 	}
+	visit(profileName)
 
-	chain = append(chain, profileName)
 	return chain
+}
+
+// inheritanceDepth is the length of the longest path up from the profile.
+func inheritanceDepth(cfg *config.Config, profileName string) int {
+	depths := make(map[string]int)
+	// Ancestors come first in the chain, so a parent's depth is already known.
+	for _, name := range InheritanceChain(cfg, profileName) {
+		if p := cfg.Profiles[name]; p != nil {
+			for _, parent := range p.Extends {
+				depths[name] = max(depths[name], depths[parent]+1)
+			}
+		}
+	}
+	return depths[profileName]
 }
 
 func sortByInheritanceDepth(cfg *config.Config) []string {
@@ -239,19 +251,7 @@ func sortByInheritanceDepth(cfg *config.Config) []string {
 
 	var profiles []profileDepth
 	for name := range cfg.Profiles {
-		depth := 0
-		current := name
-		seen := make(map[string]bool)
-		for current != "" && !seen[current] {
-			seen[current] = true
-			p := cfg.Profiles[current]
-			if p == nil || p.Extends == "" {
-				break
-			}
-			depth++
-			current = p.Extends
-		}
-		profiles = append(profiles, profileDepth{name, depth})
+		profiles = append(profiles, profileDepth{name, inheritanceDepth(cfg, name)})
 	}
 
 	// Sort by depth descending (deepest first), then alphabetically

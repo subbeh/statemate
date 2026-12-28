@@ -342,7 +342,8 @@ profiles:
 ### Detection
 
 The first matching profile wins. Profiles are sorted by how deep they sit in an
-`extends` chain, deepest first, and alphabetically within the same depth. So
+`extends` chain, deepest first, and alphabetically within the same depth. With
+several parents, the longest path up counts. So
 every profile that extends something is tried before every profile that does
 not, which makes OS-level profiles natural fallbacks.
 
@@ -365,18 +366,38 @@ sure every machine matches some profile.
 
 ### Inheritance
 
-`extends` names a single parent, and chains may be several levels deep. Along the
+`extends` names one parent, or a list of them, and chains may be several levels
+deep:
+
+```yaml
+profiles:
+  workstation:
+    sources: [kitty, ssh]
+  linux:
+    detection:
+      os: linux
+  personal:
+    extends: [workstation, linux]
+    detection:
+      command: "test -f /etc/arch-release"
+    sources: [arch]
+```
+
+Parents apply from left to right, each after its own ancestors, and the profile
+itself comes last. A profile reached through two parents counts once. Along the
 chain:
 
 - **sources** are added: top-level `sources`, then each ancestor's, then the
   profile's own, without duplicates
-- **variables** are merged, the child winning where both define one
+- **variables** are merged, the later one winning: a child over its parents, and
+  a parent over those listed before it
 - **packages** are added, like sources
 - **detection** is not inherited
 
 Inheritance is respected everywhere profiles are used: file filtering by
 [`#profile:`](attributes.md#profilename), script and hook filtering, and source
-resolution.
+resolution. When two parents each bring a `#profile:` variant of the same target,
+that is a [conflict](concepts.md#sources-and-targets).
 
 ### Selecting a profile
 
@@ -387,8 +408,8 @@ In precedence order:
 3. `$STATEMATE_PROFILE`
 4. Automatic detection
 
-`mate profile` shows which profile is active, how it was chosen, and which sources
-it resolves to.
+`mate profile` shows which profile is active, every profile it extends, how it was
+chosen, and which sources it resolves to.
 
 Forcing a profile that is not defined is not an error. It selects no profile's
 sources or variables, and only files tagged with that exact name pass the
