@@ -90,6 +90,7 @@ secrets_cache: "~/.local/state/statemate/secrets.age"
 | `keepassxc` | map | The KeePassXC database — see [keepassxc](#keepassxc) |
 | `variables` | map | Values available to templates as `.Vars`. Values may be templates — see [variables](#variables) |
 | `var_files` | list | YAML/TOML files to load variables from |
+| `env` | map | Environment variables for everything mate runs. Also valid inside a profile — see [env](#env) |
 | `packages` | map | Packages to install — see [Packages](packages.md) |
 | `hooks` | map | Commands to run when matching files change — see [Hooks](hooks.md) |
 | `init` | map | Packages and credential files `mate init` sets up on a new machine — see [init](#init) |
@@ -195,6 +196,49 @@ missing file is skipped without error, and so is a file that is not `.yaml`,
 `.yml` or `.toml`. If the plain path does not exist, statemate looks for the same
 path with an `#enc` suffix and decrypts it, so the config need not change
 when you encrypt a var file.
+
+### `env`
+
+Sets environment variables for the scripts, hooks, package managers and other commands
+that mate runs, and for `env` and `.Env` in [templates](templates.md). Use it for what your
+shell files would set, but that a new machine does not have yet:
+
+```yaml
+env:
+  CARGO_HOME: ~/.local/share/cargo
+
+profiles:
+  devbox:
+    env:
+      NPM_CONFIG_PREFIX: ~/.local/share/npm
+      PATH: ~/.local/bin:~/.local/share/npm/bin:$PATH
+```
+
+The top-level `env` applies first, then that of each profile in the
+[inheritance chain](#inheritance), the later one winning. A value set here also wins over
+the one in your shell.
+
+`~` expands at the start of a value and after each `:`. `$VAR` and `${VAR}` expand to
+the value in the environment you started mate in, so one entry cannot use another. An
+unset variable expands to nothing. `$$` is a literal `$`. Any other `${...}`, such as
+`${VAR:-default}`, is an error. Values are not templates.
+
+These names are an error, because mate reads them itself before it knows the profile:
+
+- `STATEMATE_*`. To say where `mate.yaml` is, set `source_dir` in the
+  [local config](#local-config)
+- `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`, which lead to mate's
+  local config, state database and secrets cache
+
+What does not see these variables:
+
+- A profile's [`detection.command`](#detection), and decrypting an `#enc`
+  [`include`](#include), which happen before the profile is known
+- Commands run with `sudo`, which normally resets the environment. That includes
+  pacman, apt and dnf installs
+- Your shell: they last for the mate run only
+
+Versions of mate without `env` ignore it without a warning.
 
 ### `init`
 
@@ -391,6 +435,7 @@ chain:
   profile's own, without duplicates
 - **variables** are merged, the later one winning: a child over its parents, and
   a parent over those listed before it
+- **env** is merged the same way
 - **packages** are added, like sources
 - **detection** is not inherited
 
@@ -432,8 +477,8 @@ looks for `mate.yaml` in the current directory.
 Only a subset of keys is honoured here: `sources`, `default_source`,
 `target_base`, `profile`, `editor`, `age`, `gpg`, `encrypt_with`, `keepassxc`,
 `variables`, `var_files`, `packages`, `profiles`, `diff_tool`, `hooks`, `log_file` and
-`log_level`. Others, including `include`, `ignore`, `aur_helper` and
-`secrets_cache`, are ignored.
+`log_level`. Others, including `include`, `ignore`, `aur_helper`,
+`secrets_cache` and the top-level `env`, are ignored.
 
 Each key **replaces** the repository's value; nothing is merged. A local
 `variables:` with one entry drops all of the repository's top-level variables,
@@ -638,4 +683,5 @@ STATEMATE_DIR=~/other-dotfiles mate status
 ```
 
 Scripts also receive [their own environment variables](scripts.md#environment),
-and hooks [theirs](hooks.md#environment).
+and hooks [theirs](hooks.md#environment). To set variables for everything mate runs,
+use [`env`](#env).

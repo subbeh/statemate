@@ -243,7 +243,8 @@ A failing script stops the apply. Files already written stay, and their hooks an
 | `STATEMATE_SCRIPT_TIMING` | `before` or `after` |
 | `STATEMATE_SOURCE_DIR` | The owning source directory, if the script has one |
 
-The parent environment is inherited as well.
+The parent environment is inherited as well, with the variables that
+[`env`](configuration.md#env) sets.
 
 ### `#tmpl`
 

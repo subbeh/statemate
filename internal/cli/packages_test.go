@@ -79,6 +79,40 @@ func TestStatusShort_RunsNoPackageManager(t *testing.T) {
 	}
 }
 
+// npm is only on the PATH that the profile sets, and it, a script and a hook all run
+// with the profile's env.
+func TestApply_ProfileEnv(t *testing.T) {
+	r := newHookRepo(t, `sources: [app]
+profile: devbox
+packages: [foo: npm]
+profiles:
+  devbox:
+    env:
+      NPM_CONFIG_PREFIX: ~/.local/share/npm
+      PATH: ~/.local/bin:~/.local/share/npm/bin:$PATH
+hooks:
+  env:
+    match: "*.conf"
+    do:
+      - run: echo "$NPM_CONFIG_PREFIX $PATH" > "$MARKS/hook"
+`)
+	bin := fakeManagers(t, r)
+	t.Setenv("NPM_CONFIG_PREFIX", "/from/the/shell")
+	writeFile(t, filepath.Join(r.home, ".local/bin/npm"), "#!/bin/sh\nif [ \"$1\" = ls ]; then echo '{}'; else echo \"$NPM_CONFIG_PREFIX $PATH\" > \"$MARKS/npm\"; fi\n", 0755)
+	writeFile(t, filepath.Join(r.dir, ".matescripts", "env.sh#always"), "#!/bin/sh\necho \"$NPM_CONFIG_PREFIX $PATH\" > \"$MARKS/script\"\n", 0755)
+
+	if err := r.apply(t, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	prefix := filepath.Join(r.home, ".local/share/npm")
+	want := prefix + " " + filepath.Join(r.home, ".local/bin") + ":" + prefix + "/bin:" + bin + "\n"
+	for _, name := range []string{"npm", "script", "hook"} {
+		if got, _ := os.ReadFile(filepath.Join(r.marks, name)); string(got) != want {
+			t.Errorf("%s ran with %q, want %q", name, got, want)
+		}
+	}
+}
+
 // A failed install names its manager and does not keep the others from theirs, but
 // hooks and scripts, which may need the package, wait for the next apply.
 func TestPackages_FailedInstall(t *testing.T) {

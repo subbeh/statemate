@@ -23,6 +23,7 @@ func Resolve(cfg *config.Config, profileName string) *config.Profile {
 	resolved := &config.Profile{
 		Detection: profile.Detection,
 		Variables: make(map[string]any),
+		Env:       make(map[string]string),
 	}
 
 	for _, name := range InheritanceChain(cfg, profileName) {
@@ -35,6 +36,9 @@ func Resolve(cfg *config.Config, profileName string) *config.Profile {
 		}
 		for k, v := range p.Variables {
 			resolved.Variables[k] = v
+		}
+		for k, v := range p.Env {
+			resolved.Env[k] = v
 		}
 	}
 
