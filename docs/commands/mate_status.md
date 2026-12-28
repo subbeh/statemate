@@ -23,7 +23,7 @@ same way. Packages, scripts and secrets are always reported in full.
 
 --short prints one compact line for status bars, and nothing when there is
 nothing to do. It covers files, orphans, scripts and secrets, not packages or
-hooks. It cannot be combined with --json.
+hooks, and runs no package manager. It cannot be combined with --json.
 
 ```
 mate status [path] [flags]

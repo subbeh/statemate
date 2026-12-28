@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A profile can extend several others: `extends: [workstation, linux]`. Parents apply from left to right, so for variables the later one wins, and a profile reached through two parents counts once. `extends: base` works as before. See [Inheritance](docs/configuration.md#inheritance)
 
 ### Changed
+- `mate status --short` no longer checks packages, which it never printed, so it runs no package manager and is faster to poll from a status bar. The "not checking packages" warnings no longer appear with it
 - `mate profile` shows the profiles the active one extends on a line of their own, `Extends: base, macos`, where it printed `Profile: base > macos > work`
 
 ### Security

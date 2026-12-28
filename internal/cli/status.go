@@ -44,7 +44,7 @@ same way. Packages, scripts and secrets are always reported in full.
 
 --short prints one compact line for status bars, and nothing when there is
 nothing to do. It covers files, orphans, scripts and secrets, not packages or
-hooks. It cannot be combined with --json.`,
+hooks, and runs no package manager. It cannot be combined with --json.`,
 	Args:              cobra.MaximumNArgs(1),
 	RunE:              runStatus,
 	ValidArgsFunction: completePendingFiles,
@@ -125,11 +125,15 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		packages []string
 	}
 	var pendingPackages []missingPkgs
-	syncResults, err := packages.ComputeSync(cfg, profileName, sourcePaths,
-		packages.WithDirConfigRenderer(plan.DirConfigRenderer(tmplCtx)))
+	// --short prints no packages, and asking the package managers is slow.
+	var syncResults []packages.SyncResult
 	warnings := []string{}
-	if err != nil {
-		warnings = append(warnings, fmt.Sprintf("not checking packages: %v", err))
+	if !short {
+		syncResults, err = packages.ComputeSync(cfg, profileName, sourcePaths,
+			packages.WithDirConfigRenderer(plan.DirConfigRenderer(tmplCtx)))
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("not checking packages: %v", err))
+		}
 	}
 	for _, r := range syncResults {
 		if r.Err != nil {

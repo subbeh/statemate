@@ -242,7 +242,7 @@ func pendingHookNames(t *testing.T) string {
 	return strings.Join(names, ",")
 }
 
-func runStatusOutput(t *testing.T) string {
+func runStatusOutput(t *testing.T, args ...string) string {
 	t.Helper()
 	cmd := &cobra.Command{Use: "status", RunE: runStatus}
 	cmd.Flags().String("config", "", "")
@@ -250,6 +250,9 @@ func runStatusOutput(t *testing.T) string {
 	cmd.Flags().Bool("short", false, "")
 	cmd.Flags().Bool("sudo", false, "")
 	addScopeFlag(cmd)
+	if err := cmd.ParseFlags(args); err != nil {
+		t.Fatal(err)
+	}
 
 	orig := os.Stdout
 	rd, w, err := os.Pipe()
