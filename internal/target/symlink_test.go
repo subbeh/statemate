@@ -227,3 +227,59 @@ func TestSymlink_LegacyStateWithCorrectLink(t *testing.T) {
 		t.Errorf("apply should have re-recorded the link hash, got %+v", rec)
 	}
 }
+
+// A symlink without #link deploys content, which got the mode of the link: 0777.
+func TestSymlinkedSource_Mode(t *testing.T) {
+	for name, want := range map[string]os.FileMode{"f": 0640, "f#perm:600": 0600} {
+		t.Run(name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			sourceDir := filepath.Join(tmpDir, "app")
+			if err := os.Mkdir(sourceDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			linked := filepath.Join(tmpDir, "linked")
+			if err := os.WriteFile(linked, []byte("secret"), 0640); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(linked, filepath.Join(sourceDir, name)); err != nil {
+				t.Fatal(err)
+			}
+			db, err := state.Open(filepath.Join(tmpDir, "state.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			tree, err := source.NewScanner(filepath.Join(tmpDir, "target"), "").Scan([]string{sourceDir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := &symlinkFixture{t: t, db: db, tree: tree, targetPath: tree.Files()[0].TargetPath}
+			check := func(when string) {
+				t.Helper()
+				info, err := os.Lstat(f.targetPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode() != want {
+					t.Errorf("%s: mode %v, want %v", when, info.Mode(), want)
+				}
+				if got := f.status(); got != StatusUnchanged {
+					t.Errorf("%s: status %v, want unchanged", when, got)
+				}
+			}
+
+			f.apply()
+			check("deployed")
+
+			// As an earlier version left it.
+			if err := os.Chmod(f.targetPath, 0777); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.status(); got != StatusModified {
+				t.Errorf("status with mode 0777 = %v, want modified", got)
+			}
+			f.apply()
+			check("repaired")
+		})
+	}
+}

@@ -41,8 +41,10 @@ func desiredMode(entry *source.Entry) os.FileMode {
 	return entry.Mode.Perm()
 }
 
+// permMismatch checks the mode only with #perm or a symlinked source, which
+// earlier versions deployed with 0777.
 func permMismatch(entry *source.Entry, info os.FileInfo) bool {
-	if entry.Attrs.Perm == 0 {
+	if entry.Attrs.Perm == 0 && entry.Mode&os.ModeSymlink == 0 {
 		return false
 	}
 	return info.Mode().Perm() != desiredMode(entry)

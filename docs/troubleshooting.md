@@ -156,7 +156,8 @@ warning in the same situation.
 - **A template fails to render.** `status` reports it as modified rather than
   stopping; `mate eval <file>` shows the error.
 - **The target was deleted.** A tracked file whose target is gone is redeployed.
-- **The mode differs** and the file has a `#perm:` attribute.
+- **The mode differs** and the file has a `#perm:` attribute, or its source is a
+  symlink without `#link`.
 
 ### The same file conflicts on every apply
 

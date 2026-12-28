@@ -207,6 +207,14 @@ func (s *Scanner) buildEntries(sourceDir, fullPath, relPath string, info os.File
 		}
 	}
 
+	mode := info.Mode()
+	// The link itself is always 0777 on Linux; its content deserves the mode of the file.
+	if mode&os.ModeSymlink != 0 && !attrs.Symlink {
+		if dest, err := os.Stat(fullPath); err == nil && !dest.IsDir() {
+			mode = os.ModeSymlink | dest.Mode().Perm()
+		}
+	}
+
 	var entries []*Entry
 	targetPaths, pinned := s.resolveTargets(relPath, name, dirCfg)
 	for _, targetPath := range targetPaths {
@@ -218,7 +226,7 @@ func (s *Scanner) buildEntries(sourceDir, fullPath, relPath string, info os.File
 			Name:       name,
 			Attrs:      attrs,
 			IsDir:      info.IsDir(),
-			Mode:       info.Mode(),
+			Mode:       mode,
 			Pinned:     pinned,
 		})
 	}
