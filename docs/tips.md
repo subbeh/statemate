@@ -67,58 +67,22 @@ The `|| true` keeps the hook from failing when no zsh is running.
 
 ## Neovim
 
-Three problems come up when editing a statemate repository in Neovim, and an
-autocommand plugin solves each of them. The complete version is
-[`plugin/statemate.lua`](https://github.com/Subbeh/dotfiles/blob/main/nvim/.config/nvim/plugin/statemate.lua).
+[statemate.nvim](https://github.com/subbeh/statemate.nvim) makes a statemate
+repository comfortable to edit in Neovim, with nothing to set up:
 
-### Filetype detection for source files
-
-Neovim reads `settings.json#profile:work#enc` as a file with the extension
-`json#profile:work#enc`, so highlighting and LSP stop working. Strip the
-attributes and detect again:
+- Opening a deployed file such as `~/.ssh/config` offers its source instead.
+- `settings.json#profile:work` gets the highlighting and LSP of `settings.json`.
+- `#enc` files are decrypted when opened and encrypted when saved, without a swap,
+  undo or temporary file that holds the plaintext.
+- `:Mate` encrypts, decrypts, adds, forgets or applies the current file, or
+  changes its attributes: `:Mate attr +import`.
 
 ```lua
-vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
-  pattern = "*#*",
-  callback = function(args)
-    local name = vim.fs.basename(args.file):gsub("#.*$", "")
-    local ft = vim.filetype.match({ filename = name, buf = args.buf })
-    if ft then
-      vim.bo[args.buf].filetype = ft
-    end
-  end,
-})
+vim.pack.add({ "https://github.com/subbeh/statemate.nvim" })   -- Neovim 0.12
 ```
 
-Only the basename is stripped, so attributes on a parent directory
-(`etc#owner-r:root/`) are left alone.
-
-### Offer the source when a deployed file is opened
-
-Opening `~/.ssh/config` is almost always a mistake when the file is managed.
-`mate managed <path>` resolves a target to its source, so a `BufReadPost`
-autocommand can ask which one you meant:
-
-```
-statemate: managed file, edit which?
-1: source: config#enc
-2: target: ~/.ssh/config
-```
-
-The plugin runs `mate managed` on the opened path and switches the buffer to the
-source if you pick it. It skips files whose `ACTIVE` column is empty, since their
-source belongs to a profile that is not in use.
-
-### Edit `#enc` files in place
-
-`BufReadCmd` and `BufWriteCmd` autocommands on `*#enc*` can decrypt with
-`age --decrypt --identity <key>` on read and re-encrypt with
-`age --armor --recipient <key>…` on write, reading the recipients from
-`mate.yaml`. Disable the swap file, undo file, and backups for those buffers so
-the plaintext never reaches the disk.
-
-Use `--armor`: statemate writes armored ciphertext, and matching it keeps
-`git diff` readable whichever tool last wrote the file.
+See its [README](https://github.com/subbeh/statemate.nvim#readme) for other plugin
+managers and all commands.
 
 ## Git
 
