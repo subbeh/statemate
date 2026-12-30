@@ -174,6 +174,10 @@ func renamedNames(sourceName, newName string) (newSourceName, newTargetName stri
 		}
 		newAttrs = oldAttrs
 	}
+	// A bad attribute would make every later source scan fail.
+	if err := source.CheckAttrs(newSourceName); err != nil {
+		return "", "", err
+	}
 
 	if newAttrs.Encrypted != oldAttrs.Encrypted {
 		if oldAttrs.Encrypted {

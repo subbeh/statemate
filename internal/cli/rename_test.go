@@ -55,6 +55,14 @@ func TestRenamedNamesRejectsEncryptedChange(t *testing.T) {
 	}
 }
 
+func TestRenamedNamesRejectsBadAttribute(t *testing.T) {
+	for _, attr := range []string{"#bogus", "#perm:9"} {
+		if _, _, err := renamedNames("a.conf", "a.conf"+attr); err == nil || !strings.Contains(err.Error(), attr) {
+			t.Errorf("renamedNames with %s: got %v, want an error naming it", attr, err)
+		}
+	}
+}
+
 // runOn runs mate delete --force or mate rename on a source file.
 func runOn(t *testing.T, run func(*cobra.Command, []string) error, args ...string) error {
 	t.Helper()

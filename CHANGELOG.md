@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mate status --short` no longer checks packages, which it never printed, so it runs no package manager and is faster to poll from a status bar. The "not checking packages" warnings no longer appear with it
 - `mate profile` shows the profiles the active one extends on a line of their own, `Extends: base, macos`, where it printed `Profile: base > macos > work`
 
+### Fixed
+- `mate rename` refuses a new name with an unknown attribute or a `#perm:` mode that is not octal. It renamed the file anyway, and every later command that reads the sources failed until you renamed it back by hand
+
 ### Security
 - A source file that is a symlink, without `#link`, is deployed with the mode of the file it points to. It was deployed with mode 0777, so every user on the machine could read and change it. For an `#enc` file that was the decrypted secret. Files with a `#perm:` attribute or a `perm` default were not affected. `mate status` now lists the files that were deployed this way as modified, and the next `mate apply` corrects their mode. If other users have access to the machine, check the content of those files and replace the secrets in them. From now on the mode of such a file is checked like one with `#perm:`, so a mode you changed by hand is reset. A script deployed this way was always executable; it now needs the execute bit on the file the link points to, or `#perm:755`
 - `mate encrypt` and `mate decrypt` on such a symlink create the new source file with the mode of the file it points to. It got mode 0777 less your umask, usually 0755, which left the decrypted file readable for every user. Files they created earlier keep their mode: correct those with `chmod`
