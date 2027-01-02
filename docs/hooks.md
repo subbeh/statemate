@@ -212,8 +212,8 @@ Run hook keyd (2 files)?
 - `[q]uit` stops the remaining hooks and `#after` scripts. The files are already
   written.
 - `--force` confirms without asking. `--no-scripts` skips hooks too.
-- Without a terminal, hooks that require confirmation are skipped. One warning at the end lists them and the
-  scripts that were skipped.
+- Without a terminal, hooks that require confirmation are skipped. One warning at the
+  end lists them and the scripts that were skipped.
 - A hook with `confirm: false` runs without asking, even without a terminal.
   `mate hooks list` shows it as `noconfirm`. `--no-scripts` still skips it.
 

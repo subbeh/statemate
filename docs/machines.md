@@ -58,10 +58,9 @@ On the work laptop this resolves to profile `work` and deploys `core`, `git`,
 
 ### How detection picks one
 
-Profiles are tried **deepest in the `extends`
-chain first**, then alphabetically, and the first whose `detection` matches wins.
-So `personal` and `work` are tested before `linux` and `macos`, which act as
-fallbacks for a machine that matches neither.
+Profiles are tried **deepest in the `extends` chain first**, then alphabetically, and
+the first whose `detection` matches wins. So `personal` and `work` are tested before
+`linux` and `macos`, which act as fallbacks for a machine that matches neither.
 
 Check the result on each machine:
 

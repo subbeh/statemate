@@ -9,16 +9,29 @@ belongs on each machine and shows you which files changed on either side.
 [Set up another machine](docs/new-machine.md) ·
 [Compare tools](docs/comparison.md)
 
+## Why statemate
+
+- **Nothing changes unseen.** `mate status` and `mate diff` show what an apply would
+  do, `mate apply` asks before writing, and `mate audit` lists what recent runs changed.
+- **Your edits are safe.** `mate apply` notices a file you edited outside the tool and
+  asks before overwriting it.
+- **One repository, many machines.** Profiles detect the machine and inherit from each
+  other, so a Mac, an Arch box and a server can share one setup.
+- **More than dotfiles.** Packages, scripts, hooks and `/etc` files, with owner and sudo
+  handled for you, live next to your configs.
+- **Removing is as easy as adding.** Drop a file from the repository and
+  `mate apply --clean` removes it from the machine.
+
 ## See what changed
 
 Suppose you edited your shell configuration in Git and an app rewrote its
 settings on your laptop. Here's how to read an example `mate status` report.
 
 ```text
-  TARGET                         SOURCE
-~ ~/.zshrc                       zsh
-! ~/.gitconfig                   git
-< ~/.config/editor/settings.json editor
+  TARGET                          SOURCE
+~ ~/.zshrc                        zsh
+! ~/.gitconfig                    git
+< ~/.config/editor/settings.json  editor
 ```
 
 - **`~`** The repository has an update for your shell. Review it with `mate diff`.
@@ -41,7 +54,7 @@ Choose one installation method.
 ## Try it with one file
 
 Start in a new directory. Choose YAML in `mate init` and register the repository.
-If you already use Statemate, keep your current registration and follow the
+If you already use statemate, keep your current registration and follow the
 [guide to adding files](docs/commands/mate_add.md).
 
 ```bash
@@ -67,12 +80,31 @@ mate diff
 ```
 
 The two copies match, so expect `Everything is up to date` and `No changes`.
-[Record the first version and preview an edit](docs/getting-started.md#the-apply-cycle).
+Run `mate apply` once to record this version. From then on, edit the copy in the
+repository, preview the change and apply it.
+
+```bash
+mate edit ~/.mate-demo/config    # change light to dark
+mate diff                        # how the file would change
+mate apply                       # ask, then write it
+```
+
+[Getting Started](docs/getting-started.md#the-apply-cycle) explains each step and how
+to remove the sample.
 
 ## Build your setup
 
 [See how two laptops and a server share one repository](docs/machine-config.md).
 
+Suffixes on a filename control how it is deployed, and are
+[stripped from the target](docs/attributes.md).
+
+```text
+.ssh/config#enc#perm:600         encrypted in the repository, deployed with mode 0600
+.gitconfig#tmpl                  rendered as a Go template
+.gitconfig#profile:work          only on machines matching the work profile
+.claude/settings.json#import     the app owns it; changes flow back to the repository
+```
 
 - [Profiles](docs/machines.md) and [templates](docs/templates.md) let you share
   a Git configuration while changing the email address on your work laptop.
@@ -80,6 +112,7 @@ The two copies match, so expect `Everything is up to date` and `No changes`.
   [Secrets](docs/secrets.md) let templates use values from a password manager.
 - Keep [packages](docs/packages.md), [scripts](docs/scripts.md) and
   [hooks](docs/hooks.md) alongside each tool's configuration.
+- Manage [system files](docs/system-files.md) such as `/etc`, with ownership and sudo.
 - Explore the author's [dotfiles](https://github.com/subbeh/dotfiles), the
   [command reference](docs/commands/mate.md) or [shell completions](docs/tips.md#completion).
 

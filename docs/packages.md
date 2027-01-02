@@ -203,8 +203,9 @@ The commands statemate runs:
 | npm | `npm install -g …` | `npm uninstall -g …` |
 | cargo | `cargo install …` | `cargo uninstall …` |
 
-Most managers install a batch at once. uv installs one tool at a time and
-stops on the first failure. Earlier successful installs remain in place.
+Most managers install everything missing in one command, so one bad name can fail the
+whole batch. uv installs one tool at a time and stops on the first failure, keeping the
+tools it installed before that.
 
 ### `--all` and extras
 

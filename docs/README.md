@@ -1,12 +1,28 @@
 # One repository for your machine configuration
 
 Manage dotfiles, install tools and run setup scripts across Linux and macOS.
-Use Statemate profiles to choose what belongs on each machine. Preview
+Use statemate profiles to choose what belongs on each machine. Preview
 changes with `mate` and decide which local edits to keep.
 
 **[Track your first file →](getting-started.md)**
 
 **[Set up another machine →](new-machine.md)**
+
+## What it does
+
+- **Knows which side changed.** statemate tells your edit in the repository apart from
+  an application rewriting its own config, so nothing is overwritten silently.
+- **One repository, many machines.** [Profiles](machines.md) pick sources, files,
+  variables and packages per machine.
+- **Templates and secrets.** Go [templates](templates.md), age or gpg
+  [encryption](encryption.md), and [references](secrets.md) to Bitwarden, 1Password,
+  KeePassXC or another password manager.
+- **Packages.** Homebrew, pacman, the AUR, apt, dnf, uv, npm and cargo,
+  [declared](packages.md) next to the config they belong to.
+- **Scripts and hooks.** Run [setup](scripts.md) once, on a schedule, or
+  [when particular files change](hooks.md).
+- **System files.** [`/etc` and friends](system-files.md), with ownership and sudo
+  handled for you.
 
 ## Which copy changed?
 
@@ -17,7 +33,7 @@ $ mate status
 ```
 
 The `!` means there's a conflict. For example, you might have two different
-copies before Statemate has recorded the first version. Run `mate diff` to
+copies before statemate has recorded the first version. Run `mate diff` to
 compare the file on this machine with the copy in the repository.
 
 ```diff
@@ -34,12 +50,11 @@ overwrite it with the repository version, or skip the file while you decide.
 **[Two laptops and a server](machine-config.md)** shows how to share a shell
 configuration across all three while keeping desktop tools off the server.
 
-
 | Guide | What you'll learn |
 |-------|-------------------|
 | [Getting Started](getting-started.md) | Install `mate`, track a sample file and preview an edit |
-| [Concepts](concepts.md) | How sources map to targets and how Statemate detects changes |
-| [Comparison](comparison.md) | How Statemate differs from chezmoi, yadm, GNU Stow and Dotbot |
+| [Concepts](concepts.md) | How sources map to targets and how statemate detects changes |
+| [Comparison](comparison.md) | How statemate differs from chezmoi, yadm, GNU Stow and Dotbot |
 
 ## How-to guides
 

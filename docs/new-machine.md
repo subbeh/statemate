@@ -110,16 +110,25 @@ set `source_dir: "~/dotfiles"`. Running `mate init` in a clone would still run
 the configured bootstrap steps.
 
 If the repository uses an [age identity](encryption.md#3-back-up-the-private-key),
-restore your backup to the configured path with owner-only permissions (0600).
-Check for an existing key first and preserve it. If you use `identity_command`,
-check that the password manager is available instead.
+restore your backup to the configured path, unless a key is already there. For a key
+kept in the custom field `age-key` of a Bitwarden item called `statemate`:
+
+```bash
+mkdir -p ~/.config/statemate
+bw login
+bw get item statemate | jq -r '.fields[] | select(.name=="age-key").value' \
+  > ~/.config/statemate/key.txt
+chmod 600 ~/.config/statemate/key.txt
+```
+
+If you use `identity_command`, check that the password manager is available instead.
 
 ## Check the profile first
 
-Run `mate profile` and check the active profile and its sources. If the repository uses profiles but none
-is active, all `#profile:` variants are eligible and variants for the same
-target conflict. Fix the [detection rules](machines.md) or pin the profile
-for this machine in the local config.
+Run `mate profile` and check the active profile and its sources. If the repository
+uses profiles but none is active, all `#profile:` variants are eligible and variants
+for the same target conflict. Fix the [detection rules](machines.md) or pin the
+profile for this machine in the local config.
 
 ```yaml
 # ~/.config/statemate/config.yaml (written by mate init)
@@ -143,8 +152,9 @@ secrets itself.
 
 ## What the first apply does
 
-When the preview looks right, run `mate apply`. The [order of an apply](concepts.md#the-order-of-an-apply)
-matters when a script creates files or a package provides a command for a hook.
+When the preview looks right, run `mate apply`. The
+[order of an apply](concepts.md#the-order-of-an-apply) matters when a script creates
+files or a package provides a command for a hook.
 
 1. **Missing secrets** referenced by templates are fetched from your password manager.
    You are asked for your Bitwarden master password if that vault is locked.
@@ -152,8 +162,8 @@ matters when a script creates files or a package provides a command for a hook.
    content, such as the default `~/.zshrc` the OS ships, is one, because there is
    no record of which side is newer. Answer `[d]` to compare and `[o]` to
    overwrite.
-3. **`#before` scripts** marked `#once` run, asking unless marked `#noconfirm`, and then the
-   **files** are written.
+3. **`#before` scripts** marked `#once` run, asking unless marked `#noconfirm`, and
+   then the **files** are written.
 4. **Packages** missing on this machine are offered for install, one
    confirmation per package manager.
 5. **Hooks** triggered by the written files run.
@@ -167,11 +177,11 @@ offered again. Answering `[s]kip` marks one as done without running it.
 
 ## `--force` in scripts
 
-`mate apply --force` answers every prompt with yes: it **overwrites every
-conflicting file without a backup**, can replace targets unreadable even with sudo, runs every pending script and hook, and
-installs every missing package. That suits a machine with nothing on it worth
-keeping. On a machine you have used, run a plain `mate apply` and answer the
-prompts.
+`mate apply --force` answers every prompt with yes: it **overwrites every conflicting
+file without a backup**, can replace targets unreadable even with sudo, runs every
+pending script and hook, and installs every missing package. That suits a machine with
+nothing on it worth keeping. On a machine you have used, run a plain `mate apply` and
+answer the prompts.
 
 Without a terminal, pending file changes that require confirmation stop
 the run. `--noconfirm` lets the file changes proceed, including imports.

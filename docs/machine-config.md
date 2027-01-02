@@ -4,9 +4,8 @@ Suppose you use a Linux laptop at home, a Mac at work and a Linux server.
 All three need a shell configuration. Both laptops need Neovim, but only
 the Mac should use the work settings.
 
-This example uses multiple parents in `extends`. If your release only accepts
-one parent, see [Different Machines](machines.md#define-the-profiles) for a
-single-parent layout.
+Each laptop's profile extends two parents. See
+[Inheritance](configuration.md#inheritance) for the order in which they apply.
 
 ## Choose what each machine inherits
 

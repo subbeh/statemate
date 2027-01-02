@@ -153,8 +153,9 @@ those changes back into the repository. If one source feeds
 [multiple targets](configuration.md#targets), an import from one copy can
 affect the others. Keep independent settings separate.
 
-For example, `~/.claude/settings.json` changes whenever you toggle a setting, so without `#import` every `mate apply`
-stops to ask about a drifted target, and the answer is always "import".
+For example, `~/.claude/settings.json` changes whenever you toggle a setting, so
+without `#import` every `mate apply` stops to ask about a drifted target, and the
+answer is always "import".
 
 ```
 claude/.claude/settings.json#enc#import

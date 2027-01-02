@@ -1,7 +1,7 @@
 # Getting Started
 
 Track a sample file, preview a change and learn which copy to edit.
-You'll need Git and a terminal on Linux or macOS. Already have a Statemate
+You'll need Git and a terminal on Linux or macOS. Already have a statemate
 repository? [Set up another machine](new-machine.md) instead.
 
 ## Install
@@ -39,12 +39,12 @@ Saved to ~/.config/statemate/config.yaml
 ```
 
 Registering writes `source_dir: "~/dotfiles"` to the
-[local config](configuration.md#local-config), which is what lets every `mate`
-command work from any directory. Before adding files, run `mate config source-dir` and check that
-the result matches `pwd`. If it points elsewhere, check `STATEMATE_DIR` first.
-It takes precedence over registration. If a repository was already registered,
-the prompt to replace it defaults to no. A new configuration without profiles
-normally shows `(none)` in `mate profile`.
+[local config](configuration.md#local-config), which is what lets every `mate` command
+work from any directory. Before adding files, run `mate config source-dir` and check
+that the result matches `pwd`. If it points elsewhere, check `STATEMATE_DIR` first. It
+takes precedence over registration. If a repository was already registered, the prompt
+to replace it defaults to no. A new configuration without profiles normally shows
+`(none)` in `mate profile`.
 
 ## Create a source
 
@@ -86,7 +86,7 @@ check `mate config source-dir` and `mate profile` before continuing.
 ## The apply cycle
 
 Run `mate apply` once while the copies still match. This records the starting
-version. If you edit one copy before this step, Statemate sees two different
+version. If you edit one copy before this step, statemate sees two different
 files without a record of which changed and reports a conflict (`!`).
 
 Now run `mate edit ~/.mate-demo/config`. It opens the **source** in your editor.
@@ -137,7 +137,7 @@ and replace `demo` in your sources list with the tools you use.
 
 For example, run `mkdir zsh` in the repository and set
 `sources: [zsh]`. If you have a `~/.zshrc`, run
-`mate add --source zsh ~/.zshrc`. Without `--source`, Statemate uses
+`mate add --source zsh ~/.zshrc`. Without `--source`, statemate uses
 [`default_source`](configuration.md#keys) or asks you to choose.
 See [Organising Your Repository](repository-layout.md) for larger setups.
 
@@ -168,11 +168,11 @@ in the source; correct the error and run the command again.
 
 ## Set up a second machine
 
-Create an empty private Git repository on your hosting service. In
-`~/dotfiles`, stage the files you want to share. For the shell example, run
-`git add mate.yaml zsh/.zshrc` and inspect `git diff --cached` for credentials
-or machine-specific values. If you added Neovim, stage and review its files
-too. Git leaves empty source directories out of a clone. [Protect secrets](encryption.md) before committing.
+Create an empty private Git repository on your hosting service. In `~/dotfiles`, stage
+the files you want to share. For the shell example, run `git add mate.yaml zsh/.zshrc`
+and inspect `git diff --cached` for credentials or machine-specific values. If you
+added Neovim, stage and review its files too. Git leaves empty source directories out
+of a clone. [Protect secrets](encryption.md) before committing.
 
 Once you've reviewed the changes, replace `YOUR-USER` with your GitHub
 username or use your own remote URL.
