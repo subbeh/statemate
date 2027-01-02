@@ -63,7 +63,8 @@ For a file with a record:
 | same | same | unchanged | |
 | changed | same | modified, deploy | `~` |
 | same | changed | conflict, or [import](attributes.md#import) | `!` / `<` |
-| changed | changed | conflict | `!` |
+| changed | changed to different content from the desired file | conflict | `!` |
+| changed | changed to match the desired file | update the record only, if permissions match | |
 | any | missing | modified, deploy again | `~` |
 
 "Source changed" includes a template whose rendered output changed because a
@@ -92,7 +93,9 @@ Conflict: /home/you/.zshrc
 `generate:` entries; the prompt says so and where to make the change instead.
 `[d]iff` shows the difference and asks again. `[a]bort` ends the apply with
 nothing changed. For files where importing is always the right answer,
-mark them [`#import`](attributes.md#import) and statemate stops asking.
+mark them [`#import`](attributes.md#import). Once tracked, edits to the target
+alone flow back automatically. If both sides diverge, you still choose which
+version to keep.
 
 `mate apply --force` overwrites every conflict without asking, and keeps no
 backup. `--dry-run` lists conflicts with `!` and does not ask; `mate diff` shows
@@ -123,6 +126,11 @@ A file tracked in the database but no longer present in any active source, while
 its target still exists, is an **orphan**. This happens when you delete a file
 from the repository, or drop a source from `sources:`. statemate will not remove
 the deployed copy until you say so.
+
+**Check the contents before removing an orphan.** Cleanup deletes the current
+file even if you edited it since the last apply. Run `mate clean` to list
+orphans, inspect the files on disk and save any edits you need. To keep a file
+in place and stop tracking it, use `mate forget ~/.old.conf`.
 
 ```bash
 mate status                 # lists orphans under a warning

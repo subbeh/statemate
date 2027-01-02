@@ -25,6 +25,7 @@ Thumbs.db
 .statemate/
 
 # Misc
+.agents/
 .claude/specs/
 SPEC.md
 IMPLEMENTATION.md

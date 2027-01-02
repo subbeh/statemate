@@ -1,36 +1,29 @@
 # Getting Started
 
-This page takes you from nothing to a managed `~/.zshrc` in about five minutes,
-then sets up a second machine from the same repository.
+Track a sample file, preview a change and learn which copy to edit.
+You'll need Git and a terminal on Linux or macOS. Already have a Statemate
+repository? [Set up another machine](new-machine.md) instead.
 
 ## Install
 
-```bash
-# Homebrew (macOS, Linux)
-brew install subbeh/tap/statemate
+Choose one installation method.
 
-# Arch Linux (AUR)
-yay -S statemate-bin            # or: paru -S statemate-bin
-
-# Prebuilt binary: mate_{linux,darwin}_{amd64,arm64}.tar.gz
-mkdir -p ~/.local/bin
-curl -fsSL https://github.com/subbeh/statemate/releases/download/latest/mate_linux_amd64.tar.gz \
-  | tar -xz -C ~/.local/bin mate
-
-# From source (Go 1.25+)
-go install github.com/subbeh/statemate/cmd/mate@latest
-```
+| Method | Command or download |
+|--------|---------------------|
+| Homebrew on macOS or Linux | `brew install subbeh/tap/statemate` |
+| Arch Linux (AUR) | `yay -S statemate-bin` or `paru -S statemate-bin` |
+| Go 1.26+ | `go install github.com/subbeh/statemate/cmd/mate@latest` |
+| Prebuilt binary | Extract `mate` from the [release archive](https://github.com/subbeh/statemate/releases/latest) for your OS and architecture into a directory on your `PATH`. |
 
 The binary is called `mate`. Check it with `mate version`.
 
 ## Create a repository
 
-statemate keeps your configuration in an ordinary git repository, usually
+Statemate keeps your configuration in an ordinary git repository, usually
 `~/dotfiles`:
 
 ```bash
-mkdir ~/dotfiles && cd ~/dotfiles
-mate init
+mkdir ~/dotfiles && cd ~/dotfiles && mate init
 ```
 
 `mate init` asks for a config format (press Enter for YAML), then:
@@ -47,53 +40,112 @@ Saved to ~/.config/statemate/config.yaml
 
 Registering writes `source_dir: "~/dotfiles"` to the
 [local config](configuration.md#local-config), which is what lets every `mate`
-command work from any directory. `mate config source-dir` prints the directory in
-use.
+command work from any directory. Before adding files, run `mate config source-dir` and check that
+the result matches `pwd`. If it points elsewhere, check `STATEMATE_DIR` first.
+It takes precedence over registration. If a repository was already registered,
+the prompt to replace it defaults to no. A new configuration without profiles
+normally shows `(none)` in `mate profile`.
 
 ## Create a source
 
-A **source** is a directory in the repository whose contents are deployed
-relative to your home directory. Create one per application and list it in
-`mate.yaml`:
-
-```bash
-mkdir zsh
-```
+A **source** is a directory in your repository. By default, its contents
+mirror paths under your home directory. From `~/dotfiles`, run `mkdir demo`.
+Open `mate.yaml` and replace `sources: []` with this line.
 
 ```yaml
-# mate.yaml
-sources: [zsh]
+sources: [demo]
 ```
-
-Inside a source, paths mirror your home directory: `zsh/.zshrc` deploys to
-`~/.zshrc`, and `nvim/.config/nvim/init.lua` deploys to `~/.config/nvim/init.lua`.
-See [Organising Your Repository](repository-layout.md) for a layout that
-scales.
 
 ## Add your first file
 
+Create a sample configuration. Stop if the directory already exists so you
+don't accidentally add a real file.
+
 ```bash
-mate add ~/.zshrc
+mkdir ~/.mate-demo && echo 'theme=light' > ~/.mate-demo/config
 ```
 
-`mate add` copies the file into a source and leaves the original in place. It
-asks which source to use, offering the ones listed in `mate.yaml`. Pick one with
-the arrow keys, or press `/` to search:
+Copy it into the source and compare the two files.
 
-```
-? Select source:
-  ▸ zsh
-    nvim
-    git
+```bash
+mate add --source demo ~/.mate-demo/config
+mate status
+mate diff
 ```
 
-Skip the question with `--source zsh`, or set
-[`default_source`](configuration.md#keys) in `mate.yaml`. The source must
-be listed under `sources:`. If `--source` names one whose directory does not
-exist yet, `mate add` offers to create the directory and adds the file to it;
-it does not edit `mate.yaml`, so list the new source under `sources:` yourself.
+`mate add` leaves the original file (the **target**) in place.
 
-To add all files in a directory, including hidden files and nested directories:
+| Copy | Path |
+|------|------|
+| Source in Git | `~/dotfiles/demo/.mate-demo/config` |
+| Target on this machine | `~/.mate-demo/config` |
+
+Expect `Everything is up to date` and `No changes`. If you see other changes,
+check `mate config source-dir` and `mate profile` before continuing.
+
+## The apply cycle
+
+Run `mate apply` once while the copies still match. This records the starting
+version. If you edit one copy before this step, Statemate sees two different
+files without a record of which changed and reports a conflict (`!`).
+
+Now run `mate edit ~/.mate-demo/config`. It opens the **source** in your editor.
+Change `theme=light` to `theme=dark`, save and close the editor.
+
+```bash
+mate status
+mate diff
+```
+
+Look for `~` beside the target, meaning the source changed. In the diff,
+the minus line shows the current target and the plus line shows the proposed
+replacement.
+
+```diff
+-theme=light
++theme=dark
+```
+
+Run `mate apply` and confirm the change. Check that `cat ~/.mate-demo/config`
+prints `theme=dark` and `mate status` reports everything is up to date.
+
+`mate apply --dry-run` walks the whole run, including scripts and packages,
+without writing anything, and `-l` lists every file written.
+
+Before writing, apply lists the changes and asks to proceed. Answer `s` to pick
+from a checklist instead: space toggles a change, Enter applies the checked ones.
+The unchecked ones are skipped this time, along with the `#onchange` scripts and
+hooks that match only them, and are offered again on the next apply.
+
+If a deployed file was changed behind statemate's back, apply stops and asks what
+to do:
+
+```
+Conflict: /home/you/.mate-demo/config
+  Target has been modified since last apply
+  [o]verwrite, [i]mport, [s]kip, [d]iff, [a]bort:
+```
+
+`[i]mport` copies the change back into the repository. See
+[Concepts](concepts.md) for how statemate tells which side changed.
+
+## Add your own files
+
+When you're finished with the sample, `mate delete ~/.mate-demo/config`
+removes **both copies** after confirmation. Remove the empty sample directories
+and replace `demo` in your sources list with the tools you use.
+
+For example, run `mkdir zsh` in the repository and set
+`sources: [zsh]`. If you have a `~/.zshrc`, run
+`mate add --source zsh ~/.zshrc`. Without `--source`, Statemate uses
+[`default_source`](configuration.md#keys) or asks you to choose.
+See [Organising Your Repository](repository-layout.md) for larger setups.
+
+### Optional directory example
+
+To add a whole directory, first create a second source with `mkdir nvim` and
+set `sources: [zsh, nvim]`. This example copies hidden files and nested
+directories too.
 
 ```bash
 mate add ~/.config/nvim --source nvim
@@ -114,85 +166,25 @@ into itself. Broken symlinks, unreadable files, and special files cause an error
 If reading or writing a file fails during copying, files already added remain
 in the source; correct the error and run the command again.
 
-```
-~/dotfiles/
-  mate.yaml
-  zsh/
-    .zshrc        →  ~/.zshrc
-```
-
-Nothing is reported as pending yet, because `~/.zshrc` and its source are
-identical. statemate starts tracking it on the next `mate apply`:
-
-```bash
-mate apply          # 1 unchanged
-```
-
-## The apply cycle
-
-From now on, edit the copy in the repository, not the deployed file. An edit
-made to `~/.zshrc` directly turns into a conflict on the next apply.
-`mate edit ~/.zshrc` opens the right one for you.
-
-Then, in increasing order of commitment:
-
-```bash
-mate status      # which files would change
-mate diff        # exactly how they would change
-mate apply       # write them
-```
-
-```
-$ mate status
-  TARGET    SOURCE
-~ ~/.zshrc  zsh
-
-$ mate apply
-applied 1
-```
-
-`mate apply --dry-run` walks the whole run, including scripts and packages,
-without writing anything, and `-l` lists every file written.
-
-Before writing, apply lists the changes and asks to proceed. Answer `s` to pick
-from a checklist instead: space toggles a change, Enter applies the checked ones.
-The unchecked ones are skipped this time, along with the `#onchange` scripts and
-hooks that match only them, and are offered again on the next apply.
-
-If a deployed file was changed behind statemate's back, apply stops and asks what
-to do:
-
-```
-Conflict: /home/you/.zshrc
-  Target has been modified since last apply
-  [o]verwrite, [i]mport, [s]kip, [d]iff, [a]bort:
-```
-
-`[i]mport` copies the change back into the repository. See
-[Concepts](concepts.md) for how statemate tells which side changed.
-
-Commit and push the repository as you would any other:
-
-```bash
-cd ~/dotfiles && git add -A && git commit -m "Add zsh" && git push
-```
-
 ## Set up a second machine
 
-Install `mate`, then have it clone and register the repository and offer to apply
-it:
+Create an empty private Git repository on your hosting service. In
+`~/dotfiles`, stage the files you want to share. For the shell example, run
+`git add mate.yaml zsh/.zshrc` and inspect `git diff --cached` for credentials
+or machine-specific values. If you added Neovim, stage and review its files
+too. Git leaves empty source directories out of a clone. [Protect secrets](encryption.md) before committing.
+
+Once you've reviewed the changes, replace `YOUR-USER` with your GitHub
+username or use your own remote URL.
 
 ```bash
-mate init you                   # github.com/you/dotfiles; any git URL works too
+git commit -m "Track shell configuration"
+git remote add origin https://github.com/YOUR-USER/dotfiles.git
+git push -u origin HEAD
 ```
 
-On a machine that already has its own `~/.zshrc`, the first apply reports a
-conflict for it, since statemate has no record of which version is newer. Answer
-`[d]` to compare, then `[o]` to take the repository's version or `[i]` to keep
-the machine's.
-
-[Setting Up a New Machine](new-machine.md) covers the rest: encryption keys,
-secrets, packages, and scripts to run before the first apply.
+On the other machine, follow [Setting Up a New Machine](new-machine.md)
+to review bootstrap steps, select a profile and preview the first deployment.
 
 ## Next steps
 

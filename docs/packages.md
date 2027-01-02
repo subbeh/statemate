@@ -199,9 +199,12 @@ The commands statemate runs:
 | AUR | `<helper> -S --noconfirm …` | `<helper> -R --noconfirm …` |
 | apt | `sudo apt-get update`, then `sudo apt-get install -y …` | never |
 | dnf | `sudo dnf install -y …` | never |
+| uv | `uv tool install …` | `uv tool uninstall …` |
+| npm | `npm install -g …` | `npm uninstall -g …` |
+| cargo | `cargo install …` | `cargo uninstall …` |
 
-All of a manager's missing packages go into one command, so one bad name can
-fail the whole batch.
+Most managers install a batch at once. uv installs one tool at a time and
+stops on the first failure. Earlier successful installs remain in place.
 
 ### `--all` and extras
 

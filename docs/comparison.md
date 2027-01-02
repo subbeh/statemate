@@ -4,7 +4,7 @@ How statemate compares with other dotfile managers. The other tools change over
 time and plugins fill many of their gaps, so check their own documentation before
 relying on a cell. Corrections are welcome.
 
-| | statemate | chezmoi | yadm | GNU Stow | dotbot |
+| | Statemate | [chezmoi](https://www.chezmoi.io/quick-start/) | [yadm](https://yadm.io/docs/getting_started) | [GNU Stow](https://www.gnu.org/software/stow/manual/stow.html) | [Dotbot](https://github.com/anishathalye/dotbot) |
 |---|---|---|---|---|---|
 | Written in | Go, single binary | Go, single binary | Bash, needs git | Perl | Python, usually a git submodule |
 | Platforms | Linux, macOS | Linux, macOS, Windows, BSD | Unix-like, WSL | Unix-like | Linux, macOS, Windows |
@@ -18,7 +18,7 @@ relying on a cell. Corrections are welcome.
 | App rewrites its own config | flows back to the repository automatically with [`#import`](attributes.md#import) | `chezmoi re-add`, by hand, not for templates | shows in `git status` | edits the repository directly | edits the repository directly |
 | Scripts | once, on change, always, daily, weekly, monthly; before or after | once, on change, always; before or after | one bootstrap script, command hooks | no | `shell` steps |
 | Commands when matching files change | [hooks](hooks.md) by glob | `run_onchange_` script with a hash of the file | no | no | no |
-| Packages | [declared](packages.md): brew, pacman, AUR, apt, dnf | via scripts | via bootstrap | no | via plugins |
+| Packages | [declared](packages.md): brew, pacman, AUR, apt, dnf, uv, npm, cargo | via scripts | via bootstrap | no | via plugins |
 | Files outside home | [`/etc` and friends](system-files.md), sudo, owner and group | another destination directory, no sudo or ownership | home only | any target directory, sudo yourself | any path |
 | Files removed from the repository | reported as orphans, removed by `mate clean` | left in place, unless `.chezmoiremove` or `exact_` | removed with the file | `stow -D` removes links | `clean` removes dead links |
 
@@ -37,11 +37,14 @@ relying on a cell. Corrections are welcome.
 
 ## Migrating
 
-statemate's layout is the same as Stow's: one directory per tool, its contents
-deployed relative to home. A Stow repository becomes a statemate repository by
-listing those directories under `sources:` in `mate.yaml`. On the first apply the
-existing symlinks are reported as conflicts; answer `[o]verwrite` to replace them
-with real files. See [`#link`](attributes.md#link).
+With Stow, migrate one package at a time. Back up local edits and check
+whether a parent directory such as `~/.config/nvim` is itself a symlink.
+Statemate can see matching files through that link and leave it in place.
+
+Unstow the package with its original directory and target settings. List
+the package directory under `sources:` in `mate.yaml`, then review
+`mate status` and `mate diff` before deploying. To keep using links, see
+[`#link`](attributes.md#link).
 
 From any other tool, bring files in one at a time with `mate add`, which copies
 the deployed file into a source.
