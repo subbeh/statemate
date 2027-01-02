@@ -1,43 +1,60 @@
-# Statemate
+# One repository for your machine configuration
 
-Statemate manages dotfiles, system configuration, and packages declaratively. You
-describe what your machines should look like in a git repository; `mate apply`
-makes it so.
+Manage dotfiles, install tools and run setup scripts across Linux and macOS.
+Use statemate profiles to choose what belongs on each machine. Preview
+changes with `mate` and decide which local edits to keep.
 
+**[Track your first file →](getting-started.md)**
+
+**[Set up another machine →](new-machine.md)**
+
+## What it does
+
+- **Knows which side changed.** statemate tells your edit in the repository apart from
+  an application rewriting its own config, so nothing is overwritten silently.
+- **One repository, many machines.** [Profiles](machines.md) pick sources, files,
+  variables and packages per machine.
+- **Templates and secrets.** Go [templates](templates.md), age or gpg
+  [encryption](encryption.md), and [references](secrets.md) to Bitwarden, 1Password,
+  KeePassXC or another password manager.
+- **Packages.** Homebrew, pacman, the AUR, apt, dnf, uv, npm and cargo,
+  [declared](packages.md) next to the config they belong to.
+- **Scripts and hooks.** Run [setup](scripts.md) once, on a schedule, or
+  [when particular files change](hooks.md).
+- **System files.** [`/etc` and friends](system-files.md), with ownership and sudo
+  handled for you.
+
+## Which copy changed?
+
+```text
+$ mate status
+  TARGET               SOURCE
+! ~/.mate-demo/config  demo
 ```
-~/dotfiles/
-  mate.yaml                          sources, profiles, packages, hooks
-  zsh/.zshrc                      →  ~/.zshrc
-  git/.config/git/config#tmpl →  ~/.config/git/config, rendered per machine
-  ssh/.ssh/config#enc       →  ~/.ssh/config, decrypted
-  arch/etc#owner-r:root/keyd/…    →  /etc/keyd/…, owned by root
-  nvim/.mate.yaml                    packages: [neovim]
-  nvim/.matescripts/
-    70-plugins.sh#monthly#after      run after applying, once a month
+
+The `!` means there's a conflict. For example, you might have two different
+copies before statemate has recorded the first version. Run `mate diff` to
+compare the file on this machine with the copy in the repository.
+
+```diff
+-theme=light
++theme=dark
 ```
 
-- **Per-tool sources.** One directory per tool, deployed relative to your home
-  directory or anywhere else.
-- **Knows which side changed.** Two hashes per file tell your edit in the
-  repository apart from an application rewriting its own config, so nothing is
-  overwritten silently.
-- **One repository, many machines.** Auto-detected profiles pick sources, files,
-  variables, and packages per machine.
-- **Templates and secrets.** Go templates with sprig, age or gpg encryption, and
-  references to Bitwarden, 1Password, KeePassXC or another password manager, cached locally.
-- **Packages.** Homebrew, pacman, the AUR, apt, and dnf, declared next to the config
-  they belong to.
-- **Scripts and hooks.** Run setup once, on a schedule, or when particular files
-  change.
-- **System files.** `/etc` and friends, with ownership and sudo handled for you.
+Here the local file uses the light theme. The repository proposes dark.
+During an interactive apply, you can keep the local edit by importing it,
+overwrite it with the repository version, or skip the file while you decide.
 
 ## Start here
 
-| Guide | Contents |
-|-------|----------|
-| [Getting Started](getting-started.md) | Install, create a repository, add your first file, set up a second machine |
-| [Concepts](concepts.md) | Sources, targets, state, and how a change is detected |
-| [Comparison](comparison.md) | statemate next to chezmoi, yadm, GNU Stow, and dotbot |
+**[Two laptops and a server](machine-config.md)** shows how to share a shell
+configuration across all three while keeping desktop tools off the server.
+
+| Guide | What you'll learn |
+|-------|-------------------|
+| [Getting Started](getting-started.md) | Install `mate`, track a sample file and preview an edit |
+| [Concepts](concepts.md) | How sources map to targets and how statemate detects changes |
+| [Comparison](comparison.md) | How statemate differs from chezmoi, yadm, GNU Stow and Dotbot |
 
 ## How-to guides
 
@@ -61,7 +78,7 @@ makes it so.
 | [Secrets](secrets.md) | Password manager references and the encrypted cache |
 | [Scripts](scripts.md) | Lifecycle scripts, frequency, timing |
 | [Hooks](hooks.md) | Commands run when files matching a pattern change |
-| [Packages](packages.md) | Declarative packages across brew, pacman, the AUR, apt, and dnf |
+| [Packages](packages.md) | System packages, uv tools, npm globals and cargo installs |
 | [Command Reference](commands/mate.md) | Every command and flag |
 
 ## Quick reference
@@ -73,7 +90,7 @@ mate add ~/.zshrc          # bring a file under management
 mate edit ~/.zshrc         # edit its source
 mate status                # what would change
 mate diff                  # how it would change
-mate apply                 # make it so
+mate apply                 # review and apply changes
 mate doctor                # check the setup
 ```
 

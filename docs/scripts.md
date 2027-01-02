@@ -188,15 +188,16 @@ Run keyd-restart.sh (after, onchange)?
 |--------|--------|
 | `y` or Enter | Run it |
 | `n` | Skip this time; offered again next apply |
-| `s` | Mark as done without running, so it is not offered again |
+| `s` | Record this run as done without executing the script |
 | `a` | Run this and auto-confirm the rest |
 | `q` | Abort the apply |
 
 Each answer is a single keypress — there is no need to press Enter. Enter on its
 own answers yes, and Ctrl-C aborts like `q`.
 
-`[s]kip` is not offered for `always` scripts, whose runs are never recorded — there
-is no meaningful "never ask again" for a script that opted into running every time.
+After `[s]kip`, a scheduled script becomes due again when its interval elapses.
+An `onchange` script can run again on the next matching change. Scripts marked
+`always` have no recorded runs, so the prompt omits `[s]kip`.
 
 Answering with EOF (no terminal input available) aborts rather than assuming
 consent.
@@ -213,13 +214,13 @@ For unattended runs:
 | Flag | Effect |
 |------|--------|
 | `--force` | Auto-confirm every script, hook, and package install, and overwrite conflicts |
-| `--no-scripts` | Skip all scripts silently |
+| `--no-scripts` | Skip scripts and hooks |
 | `--noconfirm` | Apply without listing the file changes and asking first (implied by `--force`) |
 
-Without a terminal to prompt on, scripts are **skipped with a warning**, which lists
-them at the end of the apply together with the skipped [hooks](hooks.md) and
-[package installs](packages.md). Automated
-runs must pass `--force` or `--no-scripts` explicitly.
+Without a terminal, `#noconfirm` scripts and hooks with `confirm: false`
+can run. Steps that need a prompt are skipped with a warning. The
+`--noconfirm` flag controls file confirmation separately. See
+the section on `--force` in [Setting Up a New Machine](new-machine.md).
 
 ## Execution
 

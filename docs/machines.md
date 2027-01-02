@@ -13,6 +13,9 @@ for this, from coarse to fine:
 Use the coarsest one that does the job. A whole source per platform is easier to
 reason about than a template full of `if` blocks.
 
+For a complete example with shared parents, see
+[Two laptops and a server](machine-config.md).
+
 ## Define the profiles
 
 A realistic set: one profile per OS, and one per machine that extends its OS.
@@ -55,16 +58,19 @@ On the work laptop this resolves to profile `work` and deploys `core`, `git`,
 
 ### How detection picks one
 
-Exactly one profile is active. Profiles are tried **deepest in the `extends`
-chain first**, then alphabetically, and the first whose `detection` matches wins.
-So `personal` and `work` are tested before `linux` and `macos`, which act as
-fallbacks for a machine that matches neither.
+Profiles are tried **deepest in the `extends` chain first**, then alphabetically, and
+the first whose `detection` matches wins. So `personal` and `work` are tested before
+`linux` and `macos`, which act as fallbacks for a machine that matches neither.
 
 Check the result on each machine:
 
 ```bash
 mate profile
 ```
+
+**If no profile matches**, files tagged with `#profile:` in top-level sources
+can deploy regardless of the tag. Scripts and hooks scoped to a profile are
+skipped. Check [profile detection](configuration.md#detection) before deploying.
 
 To skip detection on one machine, put `profile: work` in that machine's
 [local config](configuration.md#local-config), or set `STATEMATE_PROFILE`.

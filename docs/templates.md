@@ -119,7 +119,7 @@ These take precedence over sprig where a name collides.
 | `env <name>` | Environment variable, read from the rendering context |
 | `var <name>` | Variable by name, for keys that are not valid identifiers |
 | `cmd <command>` | Run a shell command and return its trimmed output |
-| `required <value>` | Fail rendering if the value is missing or empty |
+| `required <value>` | Fail rendering only for `nil` or `""`. Empty lists and maps, `false` and `0` pass |
 | `default <fallback> <value>` | Use the fallback when the value is `nil` or `""` |
 | `base64Decode <string>` | Decode a base64 string |
 | `indent <n> <string>` | Indent each non-empty line by `n` spaces |

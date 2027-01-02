@@ -3,7 +3,8 @@
 statemate does not impose a layout beyond "sources are directories listed in
 `mate.yaml`". This page describes a layout that scales from a handful of files to
 a few hundred, taken from a [real repository](https://github.com/Subbeh/dotfiles)
-that manages two operating systems and four machine profiles.
+that combines shared workstation settings with machine-specific profiles.
+See [two laptops and a server](machine-config.md) for a smaller example.
 
 ## One source per tool
 
@@ -39,9 +40,10 @@ sources:
 
 Why this works:
 
-- **Removing a tool is one step.** Drop it from `sources:` and its files,
-  packages, and scripts all go with it. `mate status` then lists its files as
-  orphans for `mate clean`.
+- **Dropping a source** removes its declarations. Review orphaned files with
+  `mate status`. Installed packages remain. To keep them through a future
+  [prune](packages.md#commands), move their declarations to an active source,
+  profile or the top-level configuration.
 - **Profiles pick whole tools.** A profile adds the sources that only make sense
   on some machines (`hyprland` on Linux, `aerospace` on macOS), with no per-file
   bookkeeping. See [Different Machines](machines.md).
@@ -56,8 +58,9 @@ profile files, `~/.local/bin` basics, common CLI packages.
 
 ## Per-source packages
 
-A source's `.mate.yaml` declares the packages that tool needs, using `common` for
-names shared by Homebrew, pacman, apt and dnf and the manager-specific keys for the rest:
+A source's `.mate.yaml` declares the packages that tool needs, one list item
+per package. Use a bare name for a shared package or specify a manager and
+its package name when they differ.
 
 ```yaml
 # git/.mate.yaml

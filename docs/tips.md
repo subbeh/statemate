@@ -6,17 +6,16 @@ managed with statemate; follow the links for the complete files.
 
 ## Edit the source, not the target
 
-Every deployed file is overwritten by the next `mate apply`, so an edit made to
-`~/.zshrc` directly is either lost or turns into a conflict. `mate edit` takes the
-*target* path and opens the *source* for you:
+To change a tracked file, give `mate edit` the *target* path. It opens the
+*source* for you.
 
 ```bash
 mate edit ~/.zshrc                 # opens zsh/.zshrc in the repository
 mate edit ~/.ssh/config            # decrypts, opens, re-encrypts on save
 ```
 
-If you edited the target anyway, `mate apply` asks about the conflict and offers
-`[i]mport`, which copies your edit back into the source.
+If you edit a regular tracked target directly, `mate apply` asks about the conflict
+and offers `[i]mport`, which copies your edit back into the source.
 
 ## Shell
 

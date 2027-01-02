@@ -52,14 +52,15 @@ nav:
   - Home: README.md
   - Getting Started:
       - getting-started.md
+      - new-machine.md
       - concepts.md
       - comparison.md
   - Guides:
+      - machine-config.md
       - repository-layout.md
       - machines.md
       - encryption.md
       - system-files.md
-      - new-machine.md
       - tips.md
       - troubleshooting.md
   - Reference:

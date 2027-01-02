@@ -91,7 +91,7 @@ secrets_cache: "~/.local/state/statemate/secrets.age"
 | `variables` | map | Values available to templates as `.Vars`. Values may be templates — see [variables](#variables) |
 | `var_files` | list | YAML/TOML files to load variables from |
 | `env` | map | Environment variables for everything mate runs. Also valid inside a profile — see [env](#env) |
-| `packages` | map | Packages to install — see [Packages](packages.md) |
+| `packages` | list | Packages to install — see [Packages](packages.md) |
 | `hooks` | map | Commands to run when matching files change — see [Hooks](hooks.md) |
 | `init` | map | Packages and credential files `mate init` sets up on a new machine — see [init](#init) |
 | `include` | list | Files to merge `packages`, `variables` and `init` from. Also valid inside a profile |
@@ -507,7 +507,7 @@ ignore:
   - "*.md"
 
 packages:
-  pacman: [keyd]
+  - keyd: pacman
 
 generate:
   - target: .config/app/generated.conf
@@ -606,6 +606,12 @@ targets:
     - .claude.personal       # ~/.claude.personal
     - .claude.work           # ~/.claude.work
 ```
+
+**Separate records still share one source.** With [`#import`](attributes.md#import),
+an edit to one target can change the source and reach the other targets in
+this run or a later one. If two copies diverge, a second import can become
+an unresolved conflict during deployment. `--force` can overwrite that edit.
+Give independently edited settings separate source files.
 
 When several keys match a file, the one with the most path components wins, and
 the file deploys only to its values: with `etc: /etc` and

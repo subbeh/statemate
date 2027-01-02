@@ -99,7 +99,7 @@ Patterns match the **target** path, meaning where the file is deployed:
   `.config/tmux/*.conf`. Attributes do not filter matches by profile or file
   type.
 - Unknown `#` suffixes stay literal. To match a literal `#tmpl` in a target
-  path, write `[#]template` or `\#tmpl`. In YAML, a pattern containing a
+  path, write `[#]tmpl` or `\#tmpl`. In YAML, a pattern containing a
   backslash must be in single quotes.
 - `target_base` and `targets:` mappings make no difference: a unit deployed to
   `/etc/systemd/system` matches both `*.service` and
@@ -119,7 +119,8 @@ A hook triggers when at least one matching file was:
 Only what actually reached the disk counts. These do not trigger hooks:
 
 - Permission-only fixes
-- `#import` files, which are copied back into the source rather than deployed
+- Imports from target to source. Writing a new or updated target from an
+  `#import` source can still trigger a hook.
 - Conflicts answered with `[s]kip`
 
 A write or package install that fails stops the apply, so no hooks or `#after`
@@ -211,8 +212,8 @@ Run hook keyd (2 files)?
 - `[q]uit` stops the remaining hooks and `#after` scripts. The files are already
   written.
 - `--force` confirms without asking. `--no-scripts` skips hooks too.
-- Without a terminal, hooks are skipped. One warning at the end lists them and the
-  scripts that were skipped.
+- Without a terminal, hooks that require confirmation are skipped. One warning at the
+  end lists them and the scripts that were skipped.
 - A hook with `confirm: false` runs without asking, even without a terminal.
   `mate hooks list` shows it as `noconfirm`. `--no-scripts` still skips it.
 
@@ -226,7 +227,10 @@ A pending hook:
 - is offered again on the next `mate apply`, even when no file changed, with the
   files from both runs in `.Files`
 - is listed under "Pending hooks" by `mate status`
-- is settled by running it with `mate hooks run <name>`
+- is cleared when `mate hooks run <name>` succeeds, except with `--dry-run`
+
+A manual run receives an empty `.Files` list even when the hook is pending.
+If the hook needs the original paths, let the next `mate apply` run it.
 
 A hook stays pending when you answer `[n]o`, when the apply was stopped before it
 ran (`[q]uit`, Ctrl-C, a package prompt quit), when it was skipped for want of a

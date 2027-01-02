@@ -15,20 +15,21 @@ template is the declaration.
 
 ## Why a cache
 
-`mate apply` reads secrets from the cache, never from the password manager directly. That
-means `apply`, `status` and `diff` work without unlocking your vault, and without
-a network round trip per secret.
+When all the secrets you need are cached, `mate apply`, `mate status` and
+`mate diff` can render templates without unlocking your vault.
 
-Two commands talk to password managers: `mate secrets update`, which re-reads every
-reference, and `mate apply`, which fetches only references missing from the cache
-before it reads or deploys anything. If that fetch fails, the apply stops.
-`--dry-run` only reports how many it would fetch.
+A full `mate apply` fetches missing references before writing files. If the
+fetch fails, the apply stops. `--dry-run` only reports how many it would fetch.
+To refresh every reference, run `mate secrets update`.
+
+During setup, `mate init` reads secrets directly from password managers for
+`#init` scripts, so those scripts can run before the cache is available.
 
 `mate apply --source` fetches what that source and its hooks need, and what the
 `.mate.yaml` of every other source needs, since each run reads them all.
 
-Everything else only reads the cache, so on a new machine run `mate apply` or
-`mate secrets update` first. `mate status` and `mate diff` stop when a file needs
+On a new machine, run `mate secrets update` to populate the cache before
+previewing changes. `mate status` and `mate diff` stop when a file needs
 a secret that is not cached, and list all that are missing. `mate apply <path>`
 does the same before it writes anything, also for a secret that only a hook of
 that path needs.

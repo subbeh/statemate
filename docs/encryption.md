@@ -154,10 +154,13 @@ mate rekey --generate
 This creates a post-quantum age key, adds it to the `identity` file next to the old
 one, replaces the old key under `recipients` in `mate.yaml`, and re-encrypts every
 `#enc` file, for all profiles, and the secrets cache. The files are never on disk
-unencrypted. When one of them cannot be decrypted, nothing changes. If the run is
+unencrypted. If a source file cannot be decrypted, the rotation stops before replacing
+files. An unreadable secrets cache produces a warning and is skipped. If the run is
 interrupted, everything can still be read, and the same command finishes the job.
-Before it changes anything, mate says what it will do and asks; `--yes` skips the
-question, and is needed without a terminal.
+
+Before it changes anything, mate says what it will do and asks. `--yes` skips the
+question, and is needed without a terminal. With `identity_command`, generating the key
+is a separate first step, described below.
 
 Then back up the new key as in [step 3](#3-back-up-the-private-key) above, put it on
 your other machines, and commit. Until the next `mate apply`, `mate status` lists the
@@ -181,9 +184,11 @@ mate rekey 0123456789ABCDEF0123456789ABCDEF01234567   # a full gpg fingerprint
 - **With several recipients**, mate asks which one to replace. When the new key cannot
   stand next to the others, as with a post-quantum key and classic ones, it replaces
   them all, and says so before it asks to continue.
-- **With `identity_command`**, `mate rekey --generate` only writes the new key to a
-  file. Store it so that the command prints both keys, then run `mate rekey` with the
-  new public key. The output spells out the steps.
+- **With `identity_command`**, `mate rekey --generate` writes `new-key.txt` beside the
+  local config without prompting. It refuses to overwrite an existing key there. This
+  step leaves the recipients unchanged. Store the new key so that the command prints
+  both keys, then run `mate rekey` with the new public key. The output spells out the
+  steps.
 - **With `STATEMATE_KEY_FILE` set**, the new key goes in that file. Put it where
   `mate.yaml` looks for it too.
 - **With `age`, `gpg` or `encrypt_with` in the
@@ -294,7 +299,8 @@ the YAML block scalar. See [`generate`](configuration.md#generate).
 | `mate encrypt`, `mate add --encrypt` | `recipients` |
 | Deploying, `mate cat`, `mate eval` on an `#enc` file | `identity` or `identity_command` |
 | `mate edit` on an `#enc` file | both |
-| `mate secrets update`, and the secrets cache in general | `identity` or `identity_command`, plus `bw` |
+| Reading the secrets cache | `identity` or `identity_command` |
+| `mate secrets update` | The same identity and the [provider's CLI](secrets.md#requirements), such as `bw` for Bitwarden |
 | `mate rekey` | the old key and the new one |
 | Importing into an `#enc` source ([`#import`](attributes.md#import)) | `recipients` |
 

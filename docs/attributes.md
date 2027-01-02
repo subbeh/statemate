@@ -40,6 +40,12 @@ Attributes are written on directories too. There, only some take effect:
 The source directory's own name counts as well: a source named
 `etc#owner-r:root` makes every file in it root-owned.
 
+When you [rename a managed file](commands/mate_rename.md), a new name without
+attributes keeps the existing ones. Supplying any attributes replaces the full
+set. For example, rename `config#tmpl` to `config#tmpl#perm:600` to keep
+rendering the template while adding a mode. Use `mate encrypt` or `mate decrypt`
+to add or remove `#enc`.
+
 ## Leading `_`
 
 A leading `_` is also stripped from the name, so a source can hide from tools
@@ -137,15 +143,19 @@ no content to render, decrypt, chmod, or chown.
 
 If a target is a symlink but the source is not marked `#link`, statemate treats
 it as a conflict the first time it sees it, rather than silently replacing it.
-This is what happens on the first apply after migrating from GNU Stow; answer
-`[o]verwrite` to replace the links with real files.
+A link on a parent directory can go unnoticed because the file itself
+looks ordinary. See [Migrating from Stow](comparison.md#migrating).
 
 ## `#import`
 
-Marks a file whose **target is normally authoritative**, because the application
-owns it and rewrites it. `~/.claude/settings.json` is the motivating case: it
-changes whenever you toggle a setting, so without `#import` every `mate apply`
-stops to ask about a drifted target, and the answer is always "import".
+Use `#import` when an application edits a tracked file and you want to bring
+those changes back into the repository. If one source feeds
+[multiple targets](configuration.md#targets), an import from one copy can
+affect the others. Keep independent settings separate.
+
+For example, `~/.claude/settings.json` changes whenever you toggle a setting, so
+without `#import` every `mate apply` stops to ask about a drifted target, and the
+answer is always "import".
 
 ```
 claude/.claude/settings.json#enc#import
@@ -156,15 +166,17 @@ claude/.claude/settings.json#enc#import
 | unchanged | unchanged | nothing to do |
 | changed | unchanged | source deployed to target, as usual |
 | unchanged | changed | **target imported into the source, no prompt** |
-| changed | changed | conflict prompt |
+| changed | changed to match the source's desired output | update the record only, if permissions match |
+| changed | changed to different content | conflict prompt |
 
 Divergence on both sides still prompts, deliberately: letting the target win there
 would discard an edit you made on purpose.
 
 A missing target is created from the source, so `#import` works when setting up a
 new machine — you get the file, and from then on the application's edits flow
-back. On the *first* encounter with a pre-existing untracked target, statemate
-still prompts once, because no recorded state exists to say which side is newer.
+back. If an untracked target already matches, statemate records it on the next
+apply. If its content differs, statemate asks which version to keep because
+there is no recorded state to say which side is newer.
 
 `mate status` marks a pending import with `<` (`<N` in `--short`), and `mate diff`
 shows the diff in the import direction — target as the new side. `mate apply`
